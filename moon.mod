@@ -1,6 +1,6 @@
 name = "moonbitstack/moonmodel"
 
-version = "0.2.1"
+version = "0.2.2"
 
 readme = "README.md"
 
@@ -47,11 +47,11 @@ keywords = [
 description = "One model description for MoonBit, projected to JSON Schema, OpenAPI, SQL and GraphQL."
 
 import {
-  "moonbitstack/moonast@0.3.2",
-  "moonbitstack/moonjson@0.5.1",
+  "moonbitstack/moonast@0.3.3",
+  "moonbitstack/moonjson@0.5.2",
   "moonbitlang/parser@0.4.9",
-  "moonbitlang/async@0.22.5",
-  "moonbitstack/moonschema@0.3.1",
+  "moonbitlang/async@0.22.11",
+  "moonbitstack/moonschema@0.3.2",
 }
 
 source = "src"
