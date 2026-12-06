@@ -343,6 +343,7 @@ def build():
          display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;}}
   a{{color:var(--accent);}}
 </style>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 </head>
 <body>
 <div class="wrap"><div class="sheet">
