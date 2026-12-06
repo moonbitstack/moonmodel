@@ -348,7 +348,7 @@ def build():
 <body>
 <div class="wrap"><div class="sheet">
   <header class="doc-head">
-  <h1>MOONMODEL</h1>
+  <h1><img src="assets/logo.svg" alt="" width="32" height="32" style="vertical-align:-4px;margin-right:12px">MOONMODEL</h1>
   <div class="pagerail" role="navigation" aria-label="pages">
     <a href="index.html">sheet</a>
     <a href="guide.html">guide</a>
