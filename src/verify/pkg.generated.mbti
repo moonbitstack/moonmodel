@@ -8,6 +8,12 @@ import {
 }
 
 // Values
+pub fn check_decimal(StringView) -> Bool
+
+pub fn check_timestamp(StringView) -> Bool
+
+pub fn check_uuid(StringView) -> Bool
+
 pub fn faults(@moonmodel.Model, @json.Json, known? : Array[@moonmodel.Model]) -> Array[@moonschema.Fault] raise
 
 pub fn schema(@moonmodel.Model, known? : Array[@moonmodel.Model]) -> @moonschema.Schema raise

@@ -67,6 +67,21 @@ test "field types pick their kind, and `T?` is optional and nullable" {
 }
 
 ///|
+test "semantic moondate, moonnum and moonuuid types map directly" {
+  let source =
+    #|#model.derive
+    #|pub struct Event {
+    #|  id : @moonuuid.Uuid
+    #|  at : @moondate.Moment
+    #|  amount : @dec.Dec
+    #|}
+  let code = generate(source)
+  assert_true(has(code, "@moonmodel.Field::new(\"id\", Text)"))
+  assert_true(has(code, "@moonmodel.Field::new(\"at\", Stamp)"))
+  assert_true(has(code, "@moonmodel.Field::new(\"amount\", Real)"))
+}
+
+///|
 test "a private struct gets a private describe" {
   let source =
     #|#model.derive

@@ -79,3 +79,36 @@ pub fn faults(
 ) -> Array[@moonschema.Fault] raise {
   schema(model, known~).faults(instance)
 }
+
+///|
+/// Whether `text` is a valid ISO 8601 / RFC 3339 timestamp recognized by `moondate`.
+pub fn check_timestamp(text : StringView) -> Bool {
+  try {
+    ignore(@moondate.parse(text))
+    true
+  } catch {
+    _ => false
+  }
+}
+
+///|
+/// Whether `text` is a valid UUID string recognized by `moonuuid`.
+pub fn check_uuid(text : StringView) -> Bool {
+  try {
+    ignore(@moonuuid.parse(text))
+    true
+  } catch {
+    _ => false
+  }
+}
+
+///|
+/// Whether `text` is a valid exact decimal literal recognized by `moonnum/dec`.
+pub fn check_decimal(text : StringView) -> Bool {
+  try {
+    ignore(@dec.Dec::parse(text))
+    true
+  } catch {
+    _ => false
+  }
+}

@@ -120,6 +120,16 @@ test "an instance that is not an object never conforms" {
 }
 
 ///|
+test "semantic format helpers validate timestamps, uuids and decimals" {
+  assert_true(@verify.check_timestamp("2026-12-15T06:00:00Z"))
+  assert_false(@verify.check_timestamp("not-a-timestamp"))
+  assert_true(@verify.check_uuid("550e8400-e29b-41d4-a716-446655440000"))
+  assert_false(@verify.check_uuid("not-a-uuid"))
+  assert_true(@verify.check_decimal("123.4500"))
+  assert_false(@verify.check_decimal("12.3.4"))
+}
+
+///|
 /// A reference the document cannot resolve is a defect in the description, and
 /// it is reported as one: a validator can only answer "no" to every instance
 /// of a schema whose `$ref` points nowhere, which would blame the instance.

@@ -6,9 +6,12 @@
 // dependencies — the description itself has none — so a program that only
 // writes schemas never links a validator.
 import {
+  "moonbitstack/moondate",
   "moonbitstack/moonmodel",
   "moonbitstack/moonmodel/json",
+  "moonbitstack/moonnum/dec",
   "moonbitstack/moonschema",
+  "moonbitstack/moonuuid",
 }
 
 import {
