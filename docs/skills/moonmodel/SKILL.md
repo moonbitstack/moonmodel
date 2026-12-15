@@ -118,6 +118,19 @@ assert_eq(faults[0].at, "/age")
 assert_eq(faults[0].keyword, "exclusiveMaximum")
 ```
 
+## Semantic types (`moondate`, `moonnum`, `moonuuid`)
+
+`cmd/derive` maps `@moonuuid.Uuid` and `@moondate.Date`/`Time` to `Text`,
+`@moondate.Moment`/`DateTime`/`Instant` to `Stamp`, and
+`@moonnum.Fixed`/`Fraction`/`@dec.Dec` to `Real`. At runtime, `moonmodel/verify`
+exposes `check_uuid`, `check_timestamp`, and `check_decimal`:
+
+```moonbit
+assert_true(@verify.check_uuid("550e8400-e29b-41d4-a716-446655440000"))
+assert_true(@verify.check_timestamp("2026-12-15T01:00:00Z"))
+assert_true(@verify.check_decimal("1234.5678"))
+```
+
 ## Rules that catch people out
 
 - **`required` and `nullable` are two questions.** The first is whether the key

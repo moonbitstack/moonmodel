@@ -169,6 +169,22 @@ list, `Map[String, T]` a dictionary, an annotated struct a `Ref`, and `@pkg.T` a
 `Ref` to the model named `T`. A type that says nothing is refused at build time,
 with the file and line, and so is a `kind=` word the vocabulary does not have.
 
+Semantic types from `moondate`, `moonnum`, and `moonuuid` map directly in
+`cmd/derive` (`@moonuuid.Uuid`, `@moondate.Date`/`Time` -> `Text`;
+`@moondate.Moment`/`DateTime`/`Instant` -> `Stamp`;
+`@moonnum.Fixed`/`Fraction`/`@dec.Dec` -> `Real`), and `moonmodel/verify`
+provides `check_uuid`, `check_timestamp`, and `check_decimal`:
+
+```moonbit
+assert_true(@verify.check_uuid("550e8400-e29b-41d4-a716-446655440000"))
+assert_true(@verify.check_timestamp("2026-12-15T01:00:00Z"))
+assert_true(@verify.check_decimal("1234.5678"))
+assert_false(@verify.check_uuid("not-a-uuid"))
+```
+
+See [`src/examples/semantic-types`](src/examples/semantic-types/main.mbt) for a
+runnable example.
+
 The generated file is a `Model::new` call per type, which is why the two ways
 of saying it agree: `moon run src/examples/annotations` holds an annotated
 model to the same model written by hand, and `moon run src/examples/tour` runs

@@ -1,0 +1,8 @@
+// Semantic types (`moondate`, `moonnum`, `moonuuid`) in `moonmodel/verify` and `cmd/derive`.
+pkgtype(kind: "executable")
+
+import {
+  "moonbitstack/moonmodel",
+  "moonbitstack/moonmodel/json",
+  "moonbitstack/moonmodel/verify",
+}
