@@ -369,6 +369,10 @@ wherever it is easiest to keep right: the annotations at the declaration,
 `Model::new` at run time, or a generator that writes those calls out. The three
 meet at `Model`, and nothing downstream can tell which one a value came from.
 
+## Conformance
+
+SQL keyword tables and all schema projections (JSON Schema, OpenAPI, GraphQL, SQLite DDL) are validated against external reference parsers and engines (`scripts/conformance/check.py`) in the parallel `conformance` CI job.
+
 ## Licence
 
 Apache-2.0. See [LICENSE](LICENSE).
