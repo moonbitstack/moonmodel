@@ -1,0 +1,12 @@
+// Eight-byte-slot binary row layout descriptors derived from a moonmodel description.
+//
+// Matches the standard cross-language row format: a null bitmap padded to
+// 8-byte words, followed by one 8-byte fixed slot per field.
+import {
+  "moonbitstack/moonmodel",
+}
+
+import {
+  "moonbitstack/moonmodel/row",
+  "moonbitstack/moonmodel",
+} for "test"

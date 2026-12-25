@@ -18,6 +18,18 @@ let derive_spec : @attr.Spec = @attr.Spec::new("model.derive")
   .optional("doc", Str)
 
 ///|
+let data_spec : @attr.Spec = @attr.Spec::new("model.data")
+
+///|
+let builder_spec : @attr.Spec = @attr.Spec::new("model.builder")
+
+///|
+let mapper_spec : @attr.Spec = @attr.Spec::new("model.mapper").required(
+  "to",
+  Str,
+)
+
+///|
 let field_spec : @attr.Spec = @attr.Spec::new("model.field")
   .optional("name", Str)
   .optional("kind", Str)
@@ -298,27 +310,200 @@ fn wire_name(field : @gen.Field, file : String) -> String raise {
 }
 
 ///|
-/// The one `#model.derive` among `attrs`, refusing a second and anything else
-/// that does not belong on a declaration.
-fn derive_note(
+/// The `#model.*` struct-level annotations among `attrs`.
+priv struct StructNotes {
+  desc : @attribute.Attribute?
+  data : @attribute.Attribute?
+  builder : @attribute.Attribute?
+  mappers : Array[@attribute.Attribute]
+}
+
+///|
+fn StructNotes::any(self : StructNotes) -> Bool {
+  self.desc is Some(_) ||
+  self.data is Some(_) ||
+  self.builder is Some(_) ||
+  !self.mappers.is_empty()
+}
+
+///|
+/// Parse all struct-level `#model.*` annotations, refusing duplicates or field
+/// annotations placed on a declaration.
+fn struct_notes(
   attrs : @list.List[@attribute.Attribute],
   file : String,
-) -> @attribute.Attribute? raise {
-  let found = []
+) -> StructNotes raise {
+  let mut desc = None
+  let mut data = None
+  let mut builder = None
+  let mappers = []
   for attr in model_attrs(attrs, file) {
     match @attr.name_of(attr) {
-      Some("model.derive") => found.push(attr)
+      Some("model.derive") =>
+        if desc is None {
+          desc = Some(attr)
+        } else {
+          fail("\{at(attr, file)}: `#model.derive` is written twice")
+        }
+      Some("model.data") =>
+        if data is None {
+          ignore(data_spec.bind(attr))
+          data = Some(attr)
+        } else {
+          fail("\{at(attr, file)}: `#model.data` is written twice")
+        }
+      Some("model.builder") =>
+        if builder is None {
+          ignore(builder_spec.bind(attr))
+          builder = Some(attr)
+        } else {
+          fail("\{at(attr, file)}: `#model.builder` is written twice")
+        }
+      Some("model.mapper") => mappers.push(attr)
       Some(name) =>
         fail("\{at(attr, file)}: `#\{name}` goes on a field, not a declaration")
       None => ()
     }
   }
-  match found {
-    [] => None
-    [one] => Some(one)
-    [_, second, ..] =>
-      fail("\{at(second, file)}: `#model.derive` is written twice")
+  { desc, data, builder, mappers, }
+}
+
+///|
+/// Emit `T::make(...)` and immutable `T::with_<field>(self, value)` updaters.
+fn emit_data(
+  name : String,
+  fields : Array[@gen.Field],
+  public : Bool,
+) -> String {
+  let vis = if public { "pub " } else { "" }
+  let params = []
+  let inits = []
+  let updaters = []
+  for field in fields {
+    match inner_option(field.ty) {
+      Some(inner) => params.push("\{field.name}? : \{inner}")
+      None => params.push("\{field.name}~ : \{field.ty}")
+    }
+    inits.push("\{field.name}")
+    updaters.push(
+      (
+        $|\{vis}fn \{name}::with_\{field.name}(self : \{name}, \{field.name} : \{field.ty}) -> \{name} {
+        $|  { ..self, \{field.name}, }
+        $|}
+      ),
+    )
   }
+  let make_fn =
+    $|\{vis}fn \{name}::make(\{params.join(", ")}) -> \{name} {
+    $|  { \{inits.join(", ")}, }
+    $|}
+  if updaters.is_empty() {
+    make_fn
+  } else {
+    make_fn + "\n\n" + updaters.join("\n\n")
+  }
+}
+
+///|
+/// Emit `<Name>Builder` with optional slots, fluent setters, and `build() -> Name?`.
+fn emit_builder(
+  name : String,
+  fields : Array[@gen.Field],
+  public : Bool,
+) -> String {
+  let vis = if public { "pub " } else { "" }
+  let bname = "\{name}Builder"
+  let struct_fields = []
+  let empties = []
+  let setters = []
+  let guards = []
+  let assigns = []
+  for field in fields {
+    let is_opt = inner_option(field.ty) is Some(_)
+    let inner = inner_option(field.ty).unwrap_or(field.ty)
+    let slot_ty = if is_opt { field.ty } else { "\{inner}?" }
+    struct_fields.push("  \{field.name} : \{slot_ty}")
+    empties.push("\{field.name}: None")
+    setters.push(
+      (
+        $|\{vis}fn \{bname}::\{field.name}(self : \{bname}, value : \{inner}) -> \{bname} {
+        $|  { ..self, \{field.name}: Some(value), }
+        $|}
+      ),
+    )
+    if is_opt {
+      assigns.push("\{field.name}: self.\{field.name}")
+    } else {
+      guards.push(
+        "  guard self.\{field.name} is Some(\{field.name}) else { return None }",
+      )
+      assigns.push("\{field.name}")
+    }
+  }
+  let guard_block = if guards.is_empty() {
+    ""
+  } else {
+    guards.join("\n") + "\n"
+  }
+  (
+    $|\{vis}struct \{bname} {
+    $|\{struct_fields.join("\n")}
+    $|}
+    $|
+    $|\{vis}fn \{name}::builder() -> \{bname} {
+    $|  { \{empties.join(", ")}, }
+    $|}
+    $|
+    $|\{setters.join("\n\n")}
+    $|
+    $|\{vis}fn \{bname}::build(self : \{bname}) -> \{name}? {
+    $|\{guard_block}  Some({ \{assigns.join(", ")}, })
+    $|}
+  )
+}
+
+///|
+/// Emit `<Name>::to_<snake(Target)>(self) -> Target` mapping non-skipped fields.
+fn emit_mapper(
+  note : @attribute.Attribute,
+  name : String,
+  fields : Array[@gen.Field],
+  public : Bool,
+  file : String,
+) -> String raise {
+  let args = mapper_spec.bind(note)
+  let target = args.str("to").unwrap_or("")
+  if target == "" {
+    fail("\{at(note, file)}: `#model.mapper` requires a non-empty `to`")
+  }
+  let vis = if public { "pub " } else { "" }
+  let assigns = []
+  for field in fields {
+    let mut skip = false
+    let mut renamed = None
+    for attr in model_attrs(field.attrs, file) {
+      match @attr.name_of(attr) {
+        Some("model.skip") => skip = true
+        Some("model.field") => renamed = field_spec.bind(attr).str("name")
+        _ => ()
+      }
+    }
+    if skip {
+      continue
+    }
+    let dst = renamed.unwrap_or(field.name)
+    if dst == field.name {
+      assigns.push("\{dst}: self.\{field.name}")
+    } else {
+      assigns.push("\{dst}: self.\{field.name}")
+    }
+  }
+  let fn_name = "to_" + snake(target)
+  (
+    $|\{vis}fn \{name}::\{fn_name}(self : \{name}) -> \{target} {
+    $|  { \{assigns.join(", ")}, }
+    $|}
+  )
 }
 
 ///|
@@ -327,12 +512,12 @@ impl @gen.Generator for Derive with fn generate(_, decls) {
   for decl in decls {
     match decl {
       Struct(name~, attrs~, file~, ..) =>
-        if derive_note(attrs, file) is Some(note) {
+        if struct_notes(attrs, file).desc is Some(note) {
           let args = derive_spec.bind(note)
           known.structs[name] = args.str("name").unwrap_or(name)
         }
       Enum(name~, constructors~, attrs~, file~, ..) =>
-        if derive_note(attrs, file) is Some(_) {
+        if struct_notes(attrs, file).desc is Some(_) {
           known.enums[name] = constructors
         }
       _ => ()
@@ -341,19 +526,31 @@ impl @gen.Generator for Derive with fn generate(_, decls) {
   let out = []
   for decl in decls {
     match decl {
-      Struct(name~, fields~, attrs~, public~, file~, ..) =>
-        match derive_note(attrs, file) {
-          Some(note) =>
-            out.push(describe(note, name, fields, public, known, file))
-          None =>
-            for field in fields {
-              if model_attrs(field.attrs, file) is [first, ..] {
-                fail(
-                  "\{at(first, file)}: `\{name}` has no `#model.derive`, so its fields take no `#model.*`",
-                )
-              }
+      Struct(name~, fields~, attrs~, public~, file~, ..) => {
+        let notes = struct_notes(attrs, file)
+        if !notes.any() {
+          for field in fields {
+            if model_attrs(field.attrs, file) is [first, ..] {
+              fail(
+                "\{at(first, file)}: `\{name}` has no `#model.derive`, so its fields take no `#model.*`",
+              )
             }
+          }
+          continue
         }
+        if notes.desc is Some(note) {
+          out.push(describe(note, name, fields, public, known, file))
+        }
+        if notes.data is Some(_) {
+          out.push(emit_data(name, fields, public))
+        }
+        if notes.builder is Some(_) {
+          out.push(emit_builder(name, fields, public))
+        }
+        for mapper in notes.mappers {
+          out.push(emit_mapper(mapper, name, fields, public, file))
+        }
+      }
       Func(attrs~, file~, ..) =>
         if model_attrs(attrs, file) is [first, ..] {
           fail("\{at(first, file)}: `#model.*` goes on a struct or an enum")

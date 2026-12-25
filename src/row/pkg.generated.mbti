@@ -1,0 +1,71 @@
+// Generated file, DON'T EDIT IT
+package "moonbitstack/moonmodel/row"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitstack/moonmodel",
+}
+
+// Values
+pub fn of(@moonmodel.Model, defs? : Map[String, @moonmodel.Model]) -> (Layout, Array[Skipped])
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Layout {
+  bitmap_bytes : Int32
+  fixed_bytes : Int32
+  slots : Array[Slot]
+}
+pub fn Layout::equal(Self, Self) -> Bool
+pub fn Layout::not_equal(Self, Self) -> Bool
+pub fn Layout::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Skipped {
+  field : String
+  why : String
+}
+pub fn Skipped::equal(Self, Self) -> Bool
+pub fn Skipped::not_equal(Self, Self) -> Bool
+pub fn Skipped::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Slot {
+  index : Int32
+  offset : Int32
+  name : String
+  kind : SlotKind
+  nullable : Bool
+  variable : Bool
+}
+pub fn Slot::equal(Self, Self) -> Bool
+pub fn Slot::not_equal(Self, Self) -> Bool
+pub fn Slot::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SlotKind {
+  Bool
+  Int8
+  Int16
+  Int32
+  Int64
+  Float32
+  Float64
+  String
+  Binary
+  Timestamp
+  Date
+  Duration
+  Array(SlotKind)
+  Map(SlotKind, SlotKind)
+  Struct(Array[Slot])
+}
+pub fn SlotKind::equal(Self, Self) -> Bool
+pub fn SlotKind::not_equal(Self, Self) -> Bool
+pub fn SlotKind::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

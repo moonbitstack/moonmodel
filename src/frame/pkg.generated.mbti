@@ -1,0 +1,56 @@
+// Generated file, DON'T EDIT IT
+package "moonbitstack/moonmodel/frame"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitstack/moonmodel",
+}
+
+// Values
+pub fn of(@moonmodel.Model, defs? : Map[String, @moonmodel.Model]) -> (Array[Column], Array[Skipped])
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Column {
+  name : String
+  dtype : Dtype
+  nullable : Bool
+}
+pub fn Column::equal(Self, Self) -> Bool
+pub fn Column::new(String, Dtype, nullable? : Bool) -> Self
+pub fn Column::not_equal(Self, Self) -> Bool
+pub fn Column::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Dtype {
+  Bool
+  Int32
+  Int64
+  Float32
+  Float64
+  Utf8
+  Binary
+  Date
+  Timestamp
+  Duration
+  List(Dtype)
+  Struct(Array[Column])
+}
+pub fn Dtype::equal(Self, Self) -> Bool
+pub fn Dtype::not_equal(Self, Self) -> Bool
+pub fn Dtype::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Skipped {
+  field : String
+  why : String
+}
+pub fn Skipped::equal(Self, Self) -> Bool
+pub fn Skipped::not_equal(Self, Self) -> Bool
+pub fn Skipped::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

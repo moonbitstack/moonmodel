@@ -37,6 +37,8 @@ PKGS = [
     ("moonmodel/open", "src/open", "an OpenAPI Schema Object, three dialects"),
     ("moonmodel/sql", "src/sql", "columns and CREATE TABLE, three dialects"),
     ("moonmodel/sdl", "src/sdl", "GraphQL SDL"),
+    ("moonmodel/frame", "src/frame", "columnar table schema — Dtype, Column"),
+    ("moonmodel/row", "src/row", "eight-byte slot row layout — SlotKind, Slot, Layout"),
     ("moonmodel/verify", "src/verify", "a verdict on an instance"),
 ]
 

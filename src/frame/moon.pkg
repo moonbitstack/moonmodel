@@ -1,0 +1,12 @@
+// Columnar table schema descriptors derived from a moonmodel description.
+//
+// Maps every field of a `@moonmodel.Model` onto a flat columnar type without
+// pulling in any dataframe or storage runtime dependency.
+import {
+  "moonbitstack/moonmodel",
+}
+
+import {
+  "moonbitstack/moonmodel/frame",
+  "moonbitstack/moonmodel",
+} for "test"

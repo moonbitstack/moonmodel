@@ -48,8 +48,11 @@ fn kind_of(ty : String, known : Known) -> @moonmodel.Type? {
     "Int" | "Int32" | "Int16" | "UInt16" | "Byte" => return Some(@moonmodel.Int)
     "Int64" | "UInt" | "UInt32" | "UInt64" => return Some(@moonmodel.Big)
     "Double" | "Float" => return Some(@moonmodel.Real)
-    "String" | "@moondate.Date" | "@moondate.Time" | "@moonuuid.Uuid" =>
-      return Some(@moonmodel.Text)
+    "String"
+    | "@moondate.Date"
+    | "@moondate.Time"
+    | "@moondate.Span"
+    | "@moonuuid.Uuid" => return Some(@moonmodel.Text)
     "@moondate.Moment" | "@moondate.DateTime" | "@moondate.Instant" =>
       return Some(@moonmodel.Stamp)
     "@moonnum.Fixed"

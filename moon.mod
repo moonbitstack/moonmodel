@@ -1,6 +1,6 @@
 name = "moonbitstack/moonmodel"
 
-version = "0.3.0"
+version = "0.4.0"
 
 readme = "README.md"
 
@@ -50,12 +50,12 @@ description = "One model description for MoonBit, projected to JSON Schema, Open
 import {
   "moonbitstack/moonast@0.4.0",
   "moonbitstack/moondate@0.3.0",
-  "moonbitstack/moonjson@0.6.0",
+  "moonbitstack/moonjson@0.6.1",
   "moonbitstack/moonnum@0.5.0",
   "moonbitlang/parser@0.4.9",
   "moonbitlang/async@0.22.11",
-  "moonbitstack/moonschema@0.4.0",
-  "moonbitstack/moonuuid@0.3.0",
+  "moonbitstack/moonschema@0.4.1",
+  "moonbitstack/moonuuid@0.3.1",
 }
 
 source = "src"

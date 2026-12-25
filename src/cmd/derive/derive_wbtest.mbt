@@ -410,3 +410,70 @@ test "a bound follows the kind inside a layout" {
   )
   assert_true(message.contains("bounds text or a list"))
 }
+
+///|
+test "semantic moondate Span maps to Text" {
+  let source =
+    #|#model.derive
+    #|pub struct Window {
+    #|  ttl : @moondate.Span
+    #|}
+  let code = generate(source)
+  assert_true(has(code, "@moonmodel.Field::new(\"ttl\", Text)"))
+}
+
+///|
+test "data, builder, and mapper annotations generate constructors, updaters, and DTO mapping" {
+  let source =
+    #|#model.derive
+    #|#model.data
+    #|#model.builder
+    #|#model.mapper(to="UserDto")
+    #|pub struct User {
+    #|  #model.field(name="user_id")
+    #|  id : Int64
+    #|  name : String
+    #|  nick : String?
+    #|  #model.skip
+    #|  cache : Int
+    #|}
+  let code = generate(source)
+  assert_true(has(code, "pub fn User::describe() -> @moonmodel.Model"))
+  assert_true(
+    has(
+      code, "pub fn User::make(id~ : Int64, name~ : String, nick? : String, cache~ : Int) -> User",
+    ),
+  )
+  assert_true(
+    has(code, "pub fn User::with_name(self : User, name : String) -> User"),
+  )
+  assert_true(has(code, "pub struct UserBuilder"))
+  assert_true(has(code, "pub fn User::builder() -> UserBuilder"))
+  assert_true(
+    has(
+      code, "pub fn UserBuilder::id(self : UserBuilder, value : Int64) -> UserBuilder",
+    ),
+  )
+  assert_true(
+    has(code, "pub fn UserBuilder::build(self : UserBuilder) -> User?"),
+  )
+  assert_true(
+    has(
+      code, "pub fn User::to_user_dto(self : User) -> UserDto { { user_id: self.id, name: self.name, nick: self.nick } }",
+    ),
+  )
+}
+
+///|
+test "duplicate data or builder annotations are refused" {
+  assert_true(
+    refused("#model.data\n#model.data\nstruct T {\n  x : Int\n}").contains(
+      "written twice",
+    ),
+  )
+  assert_true(
+    refused("#model.builder\n#model.builder\nstruct T {\n  x : Int\n}").contains(
+      "written twice",
+    ),
+  )
+}
