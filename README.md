@@ -131,7 +131,7 @@ assert_eq(skipped.length(), 0)
 
 <!-- nocheck -->
 ```
-rule(name: "model", command: "moonx moonbitstack/moonmodel/cmd/derive@0.2.6 -C \"$mod_dir\" \"$input\" -o \"$output\"")
+rule(name: "model", command: "moonx moonbitstack/moonmodel/cmd/derive@0.5.0 -C \"$mod_dir\" \"$input\" -o \"$output\"")
 ```
 
 and in the `moon.pkg` of the package holding the structs:
@@ -215,7 +215,11 @@ import {
 | `moonmodel/open` | an OpenAPI Schema Object, three dialects | the root package and the JSON writer |
 | `moonmodel/sql` | columns and `CREATE TABLE`, three dialects | the root package |
 | `moonmodel/sdl` | GraphQL SDL | the root package |
-| `moonmodel/verify` | a verdict on an instance | the JSON writer and a validator |
+| `moonmodel/frame` | Arrow-style columnar table schema (`Dtype`, `Column`) | the root package |
+| `moonmodel/row` | eight-byte-slot binary row layout (`SlotKind`, `Slot`, `Layout`) | the root package |
+| `moonmodel/verify` | instance validation, lossless coercion, and hook pipelines | the JSON writer and validators |
+| `moonmodel/codegen` | reusable `@moonast/gen.Generator` for `#model.*` annotations | `moonast` and the root package |
+| `moonmodel/laws` | Z3 formal proofs for layout, coercion, and evolution invariants | nothing (proof-only) |
 
 A program that wants OpenAPI does not link the SQL writer.
 
@@ -360,7 +364,57 @@ bits, so it is carried as a `String`.
 ## Configuration priority
 
 Every parameter has a public preset, so changing one is a parameter away:
-`@sdl.stamp`, `@sdl.bytes`, `@json.defs`, `@moonmodel.check`.
+`@sdl.stamp`, `@sdl.bytes`, `@json.defs`, `@moonmodel.check`, and
+`@moonmodel.model_config`. `ModelConfig` merges three layers via
+`@moonknob.Merge` (`Preset < ModelConfig < Flat`) with `#callsite(autofill(loc))`
+provenance tracking via `ModelConfig::resolve` and `ModelConfig::resolve_traced`.
+
+## Discriminated unions, aliases, coercion, redaction, and evolution
+
+`moonmodel` models real-world API and storage contracts without reflection:
+
+- **Discriminated unions (`UnionSpec`)**: `Internal(tag~)`, `Adjacent(tag~, content~)`,
+  `External`, and `Untagged` encodings matching `serde_json`, projected to JSON
+  Schema `oneOf` + `discriminator`, OpenAPI 3.1, GraphQL `union`, and `row::of_union`.
+- **Asymmetric aliases & naming (`AliasSpec`, `NamingCase`)**: `AliasPath`,
+  `AliasChoices`, `read_aliases`, `send_as`, and `Identity`/`Snake`/`Camel`/`Pascal`/`Kebab`.
+- **Lossless coercion (`CoerceMode::Strict` / `Lax`)**: `coerce_json` and
+  `@verify.coerce` reject fractional truncation (`"3.14"` -> `Int`), `NaN`/`Infinity`,
+  and bit-width overflow in both modes while enforcing `ExtraFields` (`Allow`/`Ignore`/`Forbid`).
+- **Validation hooks (`FieldValidator`, `ModelValidator`)**: `@verify.validate_with`
+  runs `Before` -> coerce -> `@moonschema` -> `After`/`Wrap` -> cross-field invariants
+  and collects all issues with JSON Pointers and `SourceLoc`.
+- **Computed & sensitive fields (`ComputedField`, `Sensitivity`)**: computed
+  fields emit `readOnly: true` and are excluded from SQL `INSERT` and GraphQL `input`;
+  `Confidential`/`Secret` fields emit `writeOnly: true` and mask via `redact_json`.
+- **Schema evolution (`check_compat`, `MigrationChain`)**: static `Backward` /
+  `Forward` / `Full` compatibility checks and invertible lens migration chains.
+- **Open extension traits (`Describe`, `Projector`)**: all six built-in
+  projectors implement `Projector`, and external crates can project `Model` to
+  custom targets (such as Protobuf or TypeScript) without modifying `moonmodel`.
+
+```moonbit
+let cfg = @moonmodel.ModelConfig::resolve(
+  naming=@moonmodel.NamingCase::Camel,
+  extra=@moonmodel.ExtraFields::Forbid,
+  coerce=@moonmodel.CoerceMode::Lax,
+)
+let record = @moonmodel.Model::new("Record", [
+  @moonmodel.Field::uuid("record_id"),
+  @moonmodel.Field::new("api_key", Text, sensitivity=@moonmodel.Sensitivity::Secret),
+]).with_computed(@moonmodel.ComputedField::new("summary", Text))
+let masked = @moonmodel.redact_json(record, {
+  "record_id": "550e8400-e29b-41d4-a716-446655440000",
+  "api_key": "top-secret",
+})
+assert_eq(masked, {
+  "record_id": "550e8400-e29b-41d4-a716-446655440000",
+  "api_key": "***",
+})
+let (schema_text, _) = @moonmodel.project_with(@json.JsonProjector::new(), record, config=cfg)
+assert_true(schema_text.contains("\"writeOnly\": true"))
+assert_true(schema_text.contains("\"readOnly\": true"))
+```
 
 ## Where a description comes from
 

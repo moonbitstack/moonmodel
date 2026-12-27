@@ -3,7 +3,7 @@
 
 ///|
 /// A field GraphQL has no type for, and why.
-#derive(Eq, Debug)
+#derive(Eq, Compare, Hash, Debug, ToJson, FromJson)
 pub(all) struct Skipped {
   field : String
   why : String
@@ -13,7 +13,19 @@ pub(all) struct Skipped {
 pub extend Skipped with Eq::{equal, not_equal}
 
 ///|
+pub extend Skipped with Compare::{compare, lt, le, ge, gt}
+
+///|
+pub extend Skipped with Hash::{hash, hash_combine}
+
+///|
 pub extend Skipped with Debug::{to_repr}
+
+///|
+pub extend Skipped with ToJson::{to_json}
+
+///|
+pub extend Skipped with FromJson::{from_json}
 
 ///|
 /// The scalar a `Stamp` is written as.
@@ -38,6 +50,19 @@ pub fn of(
   stamp~ : String = stamp,
   bytes~ : String = bytes,
 ) -> (String, Array[Skipped]) {
+  of_config(model, input~, stamp~, bytes~, naming=Identity)
+}
+
+///|
+/// Project a model to GraphQL SDL honouring `naming` casing; read-only computed
+/// fields appear on output `type` declarations and are excluded from `input`.
+pub fn of_config(
+  model : @moonmodel.Model,
+  input~ : Bool = false,
+  stamp~ : String = stamp,
+  bytes~ : String = bytes,
+  naming~ : @moonmodel.NamingCase = Identity,
+) -> (String, Array[Skipped]) {
   let skipped = []
   let out = StringBuilder()
   if model.doc != "" {
@@ -49,18 +74,14 @@ pub fn of(
   out.write_string(model.name)
   out.write_string(" {\n")
   for field in model.fields {
+    let fname = @moonmodel.output_name(field, naming~)
     match written(field.kind, stamp, bytes) {
-      None => skipped.push({ field: field.name, why: untypeable(field.kind), })
+      None => skipped.push({ field: fname, why: untypeable(field.kind), })
       Some(kind) => {
         if field.doc != "" {
           out.write_string("  \"\{field.doc}\"\n")
         }
-        out.write_string("  ")
-        out.write_string(field.name)
-        out.write_string(": ")
-        out.write_string(kind)
-        // `!` is the one place GraphQL folds two questions into one: a field
-        // is non-null when it must be there and may not be null.
+        out.write_string("  \{fname}: \{kind}")
         if field.required && !field.nullable {
           out.write_string("!")
         }
@@ -68,8 +89,36 @@ pub fn of(
       }
     }
   }
+  if !input {
+    for comp in model.computed {
+      let cname = @moonmodel.convert_case(comp.name, naming)
+      match written(comp.kind, stamp, bytes) {
+        None => skipped.push({ field: cname, why: untypeable(comp.kind), })
+        Some(kind) => {
+          if comp.doc != "" {
+            out.write_string("  \"\{comp.doc}\"\n")
+          }
+          out.write_string("  \{cname}: \{kind}!\n")
+        }
+      }
+    }
+  }
   out.write_string("}")
   (out.to_string(), skipped)
+}
+
+///|
+/// Project a discriminated [`@moonmodel.UnionSpec`] to a GraphQL `union` declaration.
+pub fn union_sdl(spec : @moonmodel.UnionSpec) -> String {
+  let out = StringBuilder()
+  if spec.doc != "" {
+    out.write_string("\"\"\"\n")
+    out.write_string(spec.doc)
+    out.write_string("\n\"\"\"\n")
+  }
+  let members = spec.variants.map(v => v.name).join(" | ")
+  out.write_string("union \{spec.name} = \{members}")
+  out.to_string()
 }
 
 ///|
@@ -86,6 +135,14 @@ pub fn document(
         scalars.push(stamp)
       }
       if uses(field.kind, Bytes) && !scalars.contains(bytes) {
+        scalars.push(bytes)
+      }
+    }
+    for comp in model.computed {
+      if uses(comp.kind, Stamp) && !scalars.contains(stamp) {
+        scalars.push(stamp)
+      }
+      if uses(comp.kind, Bytes) && !scalars.contains(bytes) {
         scalars.push(bytes)
       }
     }
@@ -109,7 +166,55 @@ pub fn document(
 }
 
 ///|
-/// Whether a type contains `want`, at any depth.
+/// Built-in [`@moonmodel.Projector`] emitting GraphQL SDL declarations.
+#derive(Eq, Debug)
+pub(all) struct SdlProjector {
+  /// Emit `input` when `true`, `type` when `false`.
+  input : Bool
+  /// Custom scalar name used for `Stamp`.
+  stamp : String
+  /// Custom scalar name used for `Bytes`.
+  bytes : String
+}
+
+///|
+pub extend SdlProjector with Eq::{equal, not_equal}
+
+///|
+pub extend SdlProjector with Debug::{to_repr}
+
+///|
+/// Construct an [`SdlProjector`] for GraphQL SDL output.
+pub fn SdlProjector::new(
+  input~ : Bool = false,
+  stamp~ : String = stamp,
+  bytes~ : String = bytes,
+) -> SdlProjector {
+  { input, stamp, bytes, }
+}
+
+///|
+pub impl @moonmodel.Projector for SdlProjector with fn name(_self) {
+  "graphql-sdl"
+}
+
+///|
+pub impl @moonmodel.Projector for SdlProjector with fn project(
+  self,
+  model,
+  config,
+) {
+  let (text, skipped) = of_config(
+    model,
+    input=self.input,
+    stamp=self.stamp,
+    bytes=self.bytes,
+    naming=config.naming,
+  )
+  (text, skipped.map(s => @moonmodel.ProjectionNote::new(s.field, s.why)))
+}
+
+///|
 fn uses(kind : @moonmodel.Type, want : @moonmodel.Type) -> Bool {
   if kind == want {
     return true
@@ -122,32 +227,17 @@ fn uses(kind : @moonmodel.Type, want : @moonmodel.Type) -> Bool {
 }
 
 ///|
-/// A type as GraphQL writes it, or nothing when GraphQL has no way to.
-///
-/// A list's element carries its own `!`: `[String!]` is a list of non-null
-/// strings, which is what a description with no nullable element means. The
-/// outer `!` is the field's and is added by the caller.
 fn written(kind : @moonmodel.Type, stamp : String, bytes : String) -> String? {
   match kind {
     Bool => Some("Boolean")
     Int => Some("Int")
-    // GraphQL's Int is 32-bit by specification, so a 64-bit one cannot be it.
-    // Every schema that needs one declares a custom scalar; the convention is
-    // to carry it as a String, which is what Relay and the major servers do.
     Big => Some("String")
     Real => Some("Float")
     Text => Some("String")
     Bytes => Some(bytes)
     Stamp => Some(stamp)
-    List(inner) =>
-      match written(inner, stamp, bytes) {
-        Some(inner) => Some("[" + inner + "!]")
-        None => None
-      }
+    List(inner) => written(inner, stamp, bytes).map(t => "[" + t + "!]")
     Ref(name) => Some(name)
-    // GraphQL's `Int` is signed and 32 bits wide. A number the layout fixes
-    // wider, or one without a sign bit at 32 bits and above, does not fit it
-    // and is carried as a `String` the way a 64-bit integer already is.
     Wire(layout) =>
       match layout.kind {
         Int | Big =>
@@ -167,15 +257,7 @@ fn written(kind : @moonmodel.Type, stamp : String, bytes : String) -> String? {
           }
         other => written(other, stamp, bytes)
       }
-    // There is no map type: a mapping with open keys has to become a list of
-    // pairs, and inventing that shape here would put a type in the schema
-    // nobody declared.
-    Dict(_) => None
-    // GraphQL has no anonymous object type either: every type is declared and
-    // named, so a nested model has to be given a name before it can be used.
-    Nest(_) => None
-    Any => None
-    Raw(_) => None
+    Dict(_) | Nest(_) | Any | Raw(_) => None
   }
 }
 

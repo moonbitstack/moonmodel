@@ -120,15 +120,55 @@ assert_eq(faults[0].keyword, "exclusiveMaximum")
 
 ## Semantic types (`moondate`, `moonnum`, `moonuuid`)
 
-`cmd/derive` maps `@moonuuid.Uuid` and `@moondate.Date`/`Time` to `Text`,
-`@moondate.Moment`/`DateTime`/`Instant` to `Stamp`, and
+`Field::uuid`, `Field::decimal`, `Field::date`, and `Field::span` construct
+authoritative semantic scalar fields without float precision loss. `cmd/derive`
+and `moonmodel/codegen` map `@moonuuid.Uuid`, `@moondate.Date`/`Time`/`Span` to
+`Text`, `@moondate.Moment`/`DateTime`/`Instant` to `Stamp`, and
 `@moonnum.Fixed`/`Fraction`/`@dec.Dec` to `Real`. At runtime, `moonmodel/verify`
-exposes `check_uuid`, `check_timestamp`, and `check_decimal`:
+exposes `check_uuid`, `check_timestamp`, `check_date`, `check_span`, and
+`check_decimal`:
 
 ```moonbit
 assert_true(@verify.check_uuid("550e8400-e29b-41d4-a716-446655440000"))
 assert_true(@verify.check_timestamp("2026-12-15T01:00:00Z"))
+assert_true(@verify.check_date("2024-02-29"))
+assert_true(@verify.check_span("PT30M"))
 assert_true(@verify.check_decimal("1234.5678"))
+```
+
+## Unions, aliases, coercion, hooks, redaction, evolution, and open projectors
+
+- **Config (`ModelConfig`)**: merge `Preset < ModelConfig < Flat` via
+  `ModelConfig::resolve` / `resolve_traced` (`naming`, `extra`, `coerce`,
+  `redact`, `strict_refs`).
+- **Discriminated unions (`UnionSpec`)**: `Internal`, `Adjacent`, `External`,
+  and `Untagged` modes with `encode_json` / `decode_json`, `@json.union_schema`,
+  `@open.union_schema`, `@sdl.union_sdl`, and `@row.of_union`.
+- **Aliases & naming (`AliasSpec`, `NamingCase`)**: `AliasPath`, `AliasChoices`,
+  `read_aliases`, `send_as`, `convert_case`, `output_name`, `resolve_read_value`.
+- **Lossless coercion & hooks**: `coerce_json` and `@verify.coerce` enforce
+  `Strict`/`Lax` without silent truncation or `NaN`; `@verify.validate_with`
+  runs `FieldValidator` (`Before`/`After`/`Wrap`) and cross-field
+  `ModelValidator` hooks collecting all issues with `SourceLoc`.
+- **Computed & sensitive fields**: `Model::with_computed` emits `readOnly: true`
+  and excludes computed fields from GraphQL `input` and SQL columns;
+  `Sensitivity::Confidential`/`Secret` emits `writeOnly: true` and masks via
+  `redact_json`.
+- **Evolution & migration**: `check_compat(old, next, mode~)` checks `Backward`,
+  `Forward`, and `Full` compatibility; `MigrationChain` composes and reverses
+  payload lens steps (`Rename`, `AddDefault`, `Drop`, `Transform`).
+- **Open traits & codegen**: implement `pub(open) trait Describe` or
+  `pub(open) trait Projector` (`JsonProjector`, `OpenProjector`, `SqlProjector`,
+  `SdlProjector`, `FrameProjector`, `RowProjector` self-certify on `Projector`);
+  `moonmodel/codegen` exposes `ModelGenerator` for `#model.{derive,field,skip,data,builder,mapper,union,computed,secret,validate}`.
+
+```moonbit
+let v1 = @moonmodel.Model::new("Item", [@moonmodel.Field::new("id", Int)])
+let v2 = @moonmodel.Model::new("Item", [
+  @moonmodel.Field::new("id", Int),
+  @moonmodel.Field::new("tag", Text, required=false, default=Json::string("std")),
+])
+assert_eq(@moonmodel.check_compat(v1, v2, mode=@moonmodel.CompatMode::Full), [])
 ```
 
 ## Rules that catch people out

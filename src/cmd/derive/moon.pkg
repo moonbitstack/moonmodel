@@ -1,19 +1,14 @@
-// The generator behind `#model.derive`, `#model.field` and `#model.skip`: the
-// description of each annotated struct, as `T::describe()`. moonx runs it as a
-// dev_build rule; see the README.
+// Thin CLI entry delegating `#model.*` code generation to `moonmodel/codegen`.
 supported_targets = "+native+wasm"
 
 pkgtype(kind: "executable")
 
 import {
-  "moonbitstack/moonast/quote",
-  "moonbitstack/moonast/attr",
-  "moonbitstack/moonast/gen",
   "moonbitstack/moonast/cli",
-  "moonbitstack/moonmodel",
-  "moonbitstack/moonjson",
-  "moonbitlang/parser/attribute",
-  "moonbitlang/core/list",
+  "moonbitstack/moonmodel/codegen",
   "moonbitlang/core/env",
-  "moonbitlang/core/string",
 }
+
+import {
+  "moonbitstack/moonast/gen",
+} for "wbtest"

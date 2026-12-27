@@ -8,7 +8,7 @@
 /// at each other and a projection decides for itself whether to inline or to
 /// emit a reference — `$ref` in JSON Schema, a foreign key in SQL, a named
 /// type in SDL.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum Type {
   Bool
   /// A 32-bit integer.
@@ -56,6 +56,12 @@ pub extend Type with Eq::{equal, not_equal}
 pub extend Type with Debug::{to_repr}
 
 ///|
+pub extend Type with ToJson::{to_json}
+
+///|
+pub extend Type with FromJson::{from_json}
+
+///|
 /// The bounds a value must satisfy.
 ///
 /// The names avoid `min` and `max`, which mean different things in the four
@@ -63,7 +69,7 @@ pub extend Type with Debug::{to_repr}
 /// open ones (JSON Schema's `exclusiveMinimum` and `exclusiveMaximum`).
 /// `shortest` and `longest` bound a string's characters and a list's items
 /// alike, which is how every one of the four spells it too.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct Check {
   least : Double?
   most : Double?
@@ -95,6 +101,12 @@ pub extend Check with Eq::{equal, not_equal}
 
 ///|
 pub extend Check with Debug::{to_repr}
+
+///|
+pub extend Check with ToJson::{to_json}
+
+///|
+pub extend Check with FromJson::{from_json}
 
 ///|
 /// No bound at all, which is what most fields carry.
@@ -161,7 +173,7 @@ pub fn Check::is_empty(self : Check) -> Bool {
 /// a type), SQL's `NOT NULL` is the second alone, and GraphQL's `!` is both at
 /// once. Folding them into one field would leave at least one projection
 /// guessing.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct Field {
   name : String
   kind : Type
@@ -170,6 +182,12 @@ pub(all) struct Field {
   doc : String
   default : Json?
   check : Check
+  /// Optional asymmetric validation/serialization aliases for this field.
+  aliases : AliasSpec?
+  /// Data sensitivity classification for redaction and `writeOnly` projection.
+  sensitivity : Sensitivity
+  /// Default redaction mask applied when this field is sensitive.
+  mask : RedactionMask
 }
 
 ///|
@@ -177,6 +195,12 @@ pub extend Field with Eq::{equal, not_equal}
 
 ///|
 pub extend Field with Debug::{to_repr}
+
+///|
+pub extend Field with ToJson::{to_json}
+
+///|
+pub extend Field with FromJson::{from_json}
 
 ///|
 /// A field. Required by default, because a type whose fields are all optional
@@ -190,17 +214,33 @@ pub fn Field::new(
   doc~ : String = "",
   default? : Json,
   check~ : Check = check,
+  aliases? : AliasSpec,
+  sensitivity~ : Sensitivity = Public,
+  mask~ : RedactionMask = Full,
 ) -> Field {
-  { name, kind, required, nullable, doc, default, check, }
+  {
+    name,
+    kind,
+    required,
+    nullable,
+    doc,
+    default,
+    check,
+    aliases,
+    sensitivity,
+    mask,
+  }
 }
 
 ///|
 /// A named type and its fields.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct Model {
   name : String
   doc : String
   fields : Array[Field]
+  /// Read-only derived computed fields emitted in output schemas (`readOnly: true`).
+  computed : Array[ComputedField]
 }
 
 ///|
@@ -210,12 +250,28 @@ pub extend Model with Eq::{equal, not_equal}
 pub extend Model with Debug::{to_repr}
 
 ///|
+pub extend Model with ToJson::{to_json}
+
+///|
+pub extend Model with FromJson::{from_json}
+
+///|
+/// Construct a named [`Model`] from its fields, optional doc, and optional computed fields.
 pub fn Model::new(
   name : String,
   fields : Array[Field],
   doc~ : String = "",
+  computed~ : Array[ComputedField] = [],
 ) -> Model {
-  { name, doc, fields, }
+  { name, doc, fields, computed, }
+}
+
+///|
+/// Return a copy of this model with an additional read-only [`ComputedField`].
+pub fn Model::with_computed(self : Model, field : ComputedField) -> Model {
+  let next = self.computed.copy()
+  next.push(field)
+  { ..self, computed: next, }
 }
 
 ///|
@@ -227,6 +283,19 @@ pub fn Model::field(self : Model, name : String) -> Field? {
     }
   }
   None
+}
+
+///|
+/// Index lookup `model["name"]` returning the matching [`Field`], if present.
+#alias("_[_]")
+pub fn Model::get(self : Model, name : String) -> Field? {
+  self.field(name)
+}
+
+///|
+/// Iterate over the fields of this model in declaration order.
+pub fn Model::iter(self : Model) -> Iter[Field] {
+  self.fields.iter()
 }
 
 ///|
@@ -253,6 +322,9 @@ pub fn Model::mentions(self : Model) -> Array[String] {
   for one in self.fields {
     names(one.kind, out)
   }
+  for comp in self.computed {
+    names(comp.kind, out)
+  }
   out
 }
 
@@ -262,7 +334,6 @@ fn names(kind : Type, out : Array[String]) -> Unit {
     Ref(name) => if !out.contains(name) { out.push(name) }
     List(inner) | Dict(inner) => names(inner, out)
     Wire(layout) => names(layout.kind, out)
-    // A nested model has no name of its own, but what it refers to counts.
     Nest(model) =>
       for one in model.fields {
         names(one.kind, out)

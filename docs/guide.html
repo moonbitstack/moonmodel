@@ -230,6 +230,29 @@ assert_eq(faults[0].keyword, "required")</pre></div>
     </table>
   </section>
 
+  <section class="sec" id="sota">
+    <h2>Unions, coercion, hooks, redaction, and evolution</h2>
+    <p class="lead">Beyond single-struct projection, <code>moonmodel</code> models discriminated unions, asymmetric aliases, lossless coercion, cross-field hooks, redaction, schema compatibility, and open third-party projectors.</p>
+    <table>
+      <tr><th>Capability</th><th>Entry points</th></tr>
+      <tr><td>Three-layer config</td><td><code>ModelConfig::resolve</code>, <code>ModelConfig::resolve_traced</code> via <code>@moonknob.Merge</code> (<code>Preset &lt; ModelConfig &lt; Flat</code>)</td></tr>
+      <tr><td>Discriminated unions</td><td><code>UnionSpec</code>, <code>TagMode</code> (<code>Internal</code>, <code>Adjacent</code>, <code>External</code>, <code>Untagged</code>), <code>@json.union_schema</code>, <code>@sdl.union_sdl</code>, <code>@row.of_union</code></td></tr>
+      <tr><td>Aliases &amp; naming</td><td><code>AliasSpec</code>, <code>AliasPath</code>, <code>AliasChoices</code>, <code>NamingCase</code>, <code>convert_case</code>, <code>resolve_read_value</code></td></tr>
+      <tr><td>Coercion &amp; hooks</td><td><code>coerce_json</code>, <code>@verify.coerce</code>, <code>@verify.validate_with</code>, <code>FieldValidator</code>, <code>ModelValidator</code></td></tr>
+      <tr><td>Computed &amp; secrets</td><td><code>ComputedField</code> (<code>readOnly: true</code>), <code>Sensitivity</code> (<code>writeOnly: true</code>), <code>redact_json</code></td></tr>
+      <tr><td>Evolution &amp; lenses</td><td><code>check_compat</code> (<code>Backward</code> / <code>Forward</code> / <code>Full</code>), <code>MigrationChain</code></td></tr>
+      <tr><td>Open extension traits</td><td><code>pub(open) trait Describe</code>, <code>pub(open) trait Projector</code>, <code>project_with</code></td></tr>
+    </table>
+    <div class="code"><button class="copy" type="button">COPY</button><pre class="mbt">let cfg = @moonmodel.ModelConfig::resolve(naming=@moonmodel.NamingCase::Camel, extra=@moonmodel.ExtraFields::Forbid)
+let secret_model = @moonmodel.Model::new("Token", [
+  @moonmodel.Field::uuid("token_id"),
+  @moonmodel.Field::new("secret_value", Text, sensitivity=@moonmodel.Sensitivity::Secret),
+]).with_computed(@moonmodel.ComputedField::new("label", Text))
+let (projected, _) = @moonmodel.project_with(@json.JsonProjector::new(), secret_model, config=cfg)
+assert_true(projected.contains("\"writeOnly\": true"))
+assert_true(projected.contains("\"readOnly\": true"))</pre></div>
+  </section>
+
   <section class="sec" id="next">
     <h2>Where next</h2>
     <p class="lead">The front sheet reads one model four times; the reference lists every type and function; the showcase prints complete documents.</p>

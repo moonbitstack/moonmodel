@@ -16,7 +16,7 @@ fn flat(code : String) -> String {
 
 ///|
 fn generate(source : String) -> String raise {
-  flat(@gen.render(Derive::{ }, [("models.mbt", source)]))
+  flat(@gen.render(derive_generator(), [("models.mbt", source)]))
 }
 
 ///|

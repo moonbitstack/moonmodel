@@ -1,0 +1,16 @@
+// Reusable compile-time code generator behind `#model.*` annotations.
+import {
+  "moonbitstack/moonast/quote",
+  "moonbitstack/moonast/attr",
+  "moonbitstack/moonast/gen",
+  "moonbitstack/moonmodel",
+  "moonbitstack/moonjson",
+  "moonbitlang/parser/attribute",
+  "moonbitlang/core/list",
+  "moonbitlang/core/string",
+}
+
+import {
+  "moonbitstack/moonmodel/codegen",
+  "moonbitstack/moonast/gen",
+} for "test"

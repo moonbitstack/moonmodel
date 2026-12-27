@@ -3,16 +3,17 @@
 
 The interface of a MoonBit package is `pkg.generated.mbti`, which `moon info`
 writes from the source; the prose is the `///` block above each declaration.
-This script joins the two: every public type, variant, field, method and value,
-grouped by package, each with the sentences its author wrote about it.
+This script joins the two: every public type, trait, variant, field, method
+and value, grouped by package, each with the sentences its author wrote about
+it.
 
 Methods that `derive` writes have no prose of their own — there is nothing to
 say about `not_equal` that `Eq` has not said — so a type names the traits it
 carries in one line instead of listing generated functions.
 
-It refuses to publish a page with a hole in it: a public type or value with no
-doc comment is a bug in the source, so the script names the item and exits
-non-zero. CI runs it and compares the result with what is committed:
+It refuses to publish a page with a hole in it: a public type, trait, or value
+with no doc comment is a bug in the source, so the script names the item and
+exits non-zero. CI runs it and compares the result with what is committed:
 
     python3 scripts/gen_api.py
     git diff --exit-code docs/api.html
@@ -30,7 +31,7 @@ SRC = ROOT / "src"
 DOCS = ROOT / "docs"
 
 # The order the guide reads in: the description itself, then the projections,
-# then the thing that checks an instance against what they wrote.
+# then verification, codegen, and formal laws.
 PKGS = [
     ("moonmodel", "src", "the description itself — Model, Field, Check, Type; no dependencies"),
     ("moonmodel/json", "src/json", "JSON Schema 2020-12"),
@@ -39,22 +40,28 @@ PKGS = [
     ("moonmodel/sdl", "src/sdl", "GraphQL SDL"),
     ("moonmodel/frame", "src/frame", "columnar table schema — Dtype, Column"),
     ("moonmodel/row", "src/row", "eight-byte slot row layout — SlotKind, Slot, Layout"),
-    ("moonmodel/verify", "src/verify", "a verdict on an instance"),
+    ("moonmodel/verify", "src/verify", "a verdict on an instance, lossless coercion, and validation hooks"),
+    ("moonmodel/codegen", "src/codegen", "compile-time #model.* annotation code generator"),
+    ("moonmodel/laws", "src/laws", "Z3 formal layout, coercion, and evolution invariants"),
 ]
 
-# The methods a derive writes; a type names its traits instead of listing them.
-GENERATED = {"equal", "not_equal", "to_repr", "to_string", "compare", "hash"}
+# The methods a derive or standard trait writes; a type names its traits instead of listing them.
+GENERATED = {
+    "equal", "not_equal", "to_repr", "to_string", "compare", "hash",
+    "hash_combine", "lt", "le", "ge", "gt", "to_json", "from_json",
+    "output", "default",
+}
 
 
 # --- the doc comments -------------------------------------------------------
 
-def harvest_docs():
-    """Every `///` block in the package sources, keyed by the declaration it
-    sits above: `Type` for a type, `Type::method` for a method, `Type::Variant`
-    for an enum variant."""
+def harvest_docs(pkg_dir: pathlib.Path):
+    """Every `///` block in a single package's sources, keyed by the declaration
+    it sits above: `Type` for a type or trait, `Type::method` for a method,
+    `Type::Variant` for an enum variant."""
     docs = {}
-    for path in sorted(SRC.rglob("*.mbt")):
-        if path.name.endswith(("_test.mbt", "_wbtest.mbt")):
+    for path in sorted(pkg_dir.glob("*.mbt")):
+        if path.name.endswith(("_test.mbt", "_wbtest.mbt", ".g.mbt")):
             continue
         lines = path.read_text(encoding="utf-8").splitlines()
         buf, current = [], None
@@ -71,7 +78,7 @@ def harvest_docs():
             if not s:
                 continue                       # a blank line may sit inside a block
             if s.startswith("#"):
-                continue                       # `#derive(...)` sits between the doc and the decl
+                continue                       # `#derive(...)` / `#callsite(...)` / `#alias(...)`
             if buf:
                 key = decl_key(s, current)
                 text = "\n".join(buf).strip()
@@ -83,21 +90,21 @@ def harvest_docs():
 
 
 def type_of(line):
-    m = re.match(r"pub(?:\(all\))? (?:struct|enum|suberror) (\w+)", line)
+    m = re.match(r"pub(?:\((?:all|open)\))? (?:struct|enum|suberror|trait) (\w+)", line)
     return m.group(1) if m else None
 
 
 def decl_key(line, current):
-    m = re.match(r"pub fn (\w+)::(\w+)", line)
+    m = re.match(r"pub fn(?:\[[^\]]+\])? (\w+)::(\w+)", line)
     if m:
         return f"{m.group(1)}::{m.group(2)}"
-    m = re.match(r"pub fn (\w+)", line)
+    m = re.match(r"pub fn(?:\[[^\]]+\])? (\w+)", line)
     if m:
         return m.group(1)
     m = re.match(r"pub let (\w+)", line)
     if m:
         return m.group(1)
-    m = re.match(r"pub(?:\(all\))? (?:struct|enum|suberror) (\w+)", line)
+    m = re.match(r"pub(?:\((?:all|open)\))? (?:struct|enum|suberror|trait) (\w+)", line)
     if m:
         return m.group(1)
     m = re.match(r"pub typealias (\w+)", line)
@@ -114,7 +121,7 @@ def decl_key(line, current):
 # --- the interfaces ---------------------------------------------------------
 
 def parse(text):
-    """Split a `.mbti` into values, types (with members and methods) and aliases."""
+    """Split a `.mbti` into values, types/traits (with members and methods) and aliases."""
     values, types, aliases = [], [], []
     section = "Values"
     lines = text.splitlines()
@@ -132,23 +139,33 @@ def parse(text):
             derive = [t.strip() for t in s[s.index("(") + 1:s.rindex(")")].split(",") if t.strip()]
             i += 1
             continue
-        m = re.match(r"pub(?:\(all\))? (struct|enum|suberror) (\w+)", s)
+        if s.startswith("#"):
+            i += 1
+            continue
+        if s.startswith("pub impl "):
+            derive = []
+            i += 1
+            continue
+        m = re.match(r"pub(?:\((?:all|open)\))? (struct|enum|suberror|trait) (\w+)", s)
         if m:
             kind, name = m.group(1), m.group(2)
             members = []
-            i += 1
-            while i < len(lines) and lines[i].strip() != "}":
-                line = lines[i].strip()
-                if line:
-                    vm = re.match(r"(\w+)", line)
-                    members.append((vm.group(1) if vm else line, line))
+            if s.endswith("{}"):
                 i += 1
-            i += 1
+            else:
+                i += 1
+                while i < len(lines) and lines[i].strip() != "}":
+                    line = lines[i].strip()
+                    if line:
+                        vm = re.match(r"(?:fn )?(\w+)", line)
+                        members.append((vm.group(1) if vm else line, line))
+                    i += 1
+                i += 1
             types.append({"kind": kind, "name": name, "members": members,
                           "derive": derive, "methods": [], "section": section})
             derive = []
             continue
-        m = re.match(r"pub fn (\w+)::(\w+)\((.*)\)\s*(?:->\s*(.+?))?$", s)
+        m = re.match(r"pub fn(?:\[[^\]]+\])? (\w+)::(\w+)\((.*)\)\s*(?:->\s*(.+?))?$", s)
         if m:
             owner = m.group(1)
             for t in types:
@@ -159,7 +176,7 @@ def parse(text):
             derive = []
             i += 1
             continue
-        m = re.match(r"pub fn (\w+)\(", s)
+        m = re.match(r"pub fn(?:\[[^\]]+\])? (\w+)\(", s)
         if m:
             values.append({"name": m.group(1), "sig": sig(s), "raw": s})
             derive = []
@@ -243,11 +260,12 @@ def value_html(v, docs):
 
 
 def build():
-    docs = harvest_docs()
     missing = []
     sections = []
     for name, rel, blurb in PKGS:
-        mbti = ROOT / rel / "pkg.generated.mbti"
+        pkg_dir = ROOT / rel
+        docs = harvest_docs(pkg_dir)
+        mbti = pkg_dir / "pkg.generated.mbti"
         values, types, aliases = parse(mbti.read_text(encoding="utf-8"))
         for v in values:
             if v["name"] not in docs:

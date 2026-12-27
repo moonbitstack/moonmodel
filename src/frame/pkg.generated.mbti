@@ -3,6 +3,7 @@ package "moonbitstack/moonmodel/frame"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitstack/moonmodel",
 }
 
@@ -12,18 +13,20 @@ pub fn of(@moonmodel.Model, defs? : Map[String, @moonmodel.Model]) -> (Array[Col
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Column {
   name : String
   dtype : Dtype
   nullable : Bool
 }
 pub fn Column::equal(Self, Self) -> Bool
+pub fn Column::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Column::new(String, Dtype, nullable? : Bool) -> Self
 pub fn Column::not_equal(Self, Self) -> Bool
+pub fn Column::to_json(Self) -> @json.Json
 pub fn Column::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Dtype {
   Bool
   Int32
@@ -39,16 +42,37 @@ pub(all) enum Dtype {
   Struct(Array[Column])
 }
 pub fn Dtype::equal(Self, Self) -> Bool
+pub fn Dtype::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Dtype::not_equal(Self, Self) -> Bool
+pub fn Dtype::to_json(Self) -> @json.Json
 pub fn Dtype::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FrameProjector {
+  defs : Map[String, @moonmodel.Model]
+}
+pub fn FrameProjector::equal(Self, Self) -> Bool
+pub fn FrameProjector::new(defs? : Map[String, @moonmodel.Model]) -> Self
+pub fn FrameProjector::not_equal(Self, Self) -> Bool
+pub fn FrameProjector::to_repr(Self) -> @debug.Repr
+pub impl @moonmodel.Projector for FrameProjector
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Skipped {
   field : String
   why : String
 }
+pub fn Skipped::compare(Self, Self) -> Int32
 pub fn Skipped::equal(Self, Self) -> Bool
+pub fn Skipped::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Skipped::ge(Self, Self) -> Bool
+pub fn Skipped::gt(Self, Self) -> Bool
+pub fn Skipped::hash(Self) -> Int32
+pub fn Skipped::hash_combine(Self, Hasher) -> Unit
+pub fn Skipped::le(Self, Self) -> Bool
+pub fn Skipped::lt(Self, Self) -> Bool
 pub fn Skipped::not_equal(Self, Self) -> Bool
+pub fn Skipped::to_json(Self) -> @json.Json
 pub fn Skipped::to_repr(Self) -> @debug.Repr
 
 // Type aliases

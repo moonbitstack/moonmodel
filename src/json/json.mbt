@@ -21,14 +21,24 @@ pub fn of(
   draft? : String,
   title~ : Bool = true,
 ) -> Json {
+  of_config(model, config=@moonmodel.model_config, at~, draft?, title~)
+}
+
+///|
+/// Project a model to a JSON Schema 2020-12 object honouring [`@moonmodel.ModelConfig`]
+/// (`naming` casing and `extra=Forbid` -> `additionalProperties: false`).
+pub fn of_config(
+  model : @moonmodel.Model,
+  config~ : @moonmodel.ModelConfig = @moonmodel.model_config,
+  at~ : String = defs,
+  draft? : String,
+  title~ : Bool = true,
+) -> Json {
   let out : Map[String, Json] = Map([])
-  match draft {
-    Some(draft) => out["$schema"] = Json::string(draft)
-    None => ()
+  if draft is Some(d) {
+    out["$schema"] = Json::string(d)
   }
   out["type"] = Json::string("object")
-  // A schema filed under its own name needs no title saying the same thing;
-  // a standalone one does.
   if title && model.name != "" {
     out["title"] = Json::string(model.name)
   }
@@ -36,13 +46,30 @@ pub fn of(
     out["description"] = Json::string(model.doc)
   }
   let properties : Map[String, Json] = Map([])
+  let required : Array[Json] = []
   for field in model.fields {
-    properties[field.name] = property(field, at)
+    let key = @moonmodel.output_name(field, naming=config.naming)
+    properties[key] = property(field, at, config)
+    if field.required {
+      required.push(Json::string(key))
+    }
+  }
+  for comp in model.computed {
+    let key = @moonmodel.convert_case(comp.name, config.naming)
+    match property(comp.to_field(), at, config) {
+      Object(map) => {
+        map["readOnly"] = Json::boolean(true)
+        properties[key] = Json::object(map)
+      }
+      other => properties[key] = other
+    }
   }
   out["properties"] = Json::object(properties)
-  let required = model.required()
   if required.length() > 0 {
-    out["required"] = Json::array(required.map(Json::string))
+    out["required"] = Json::array(required)
+  }
+  if config.extra is Forbid {
+    out["additionalProperties"] = Json::boolean(false)
   }
   Json::object(out)
 }
@@ -78,14 +105,138 @@ pub fn document(
 }
 
 ///|
-/// Every model this one reaches, directly or through another, without
-/// repeats — and the model itself when something in the document refers back
-/// to it.
-///
-/// The root is written at the top and not under `$defs`, so a `$ref` to it
-/// from inside the document would have nothing to resolve against. A model
-/// that refers to itself, or a cycle that comes back to it, has to be repeated
-/// there; one that nothing points at stays where it is.
+/// Project a discriminated [`@moonmodel.UnionSpec`] to JSON Schema 2020-12
+/// (`oneOf` with `discriminator` for `Internal` and `Adjacent` tagging).
+pub fn union_schema(
+  spec : @moonmodel.UnionSpec,
+  at~ : String = defs,
+  draft? : String,
+) -> Json {
+  let out : Map[String, Json] = Map([])
+  if draft is Some(d) {
+    out["$schema"] = Json::string(d)
+  }
+  if spec.name != "" {
+    out["title"] = Json::string(spec.name)
+  }
+  if spec.doc != "" {
+    out["description"] = Json::string(spec.doc)
+  }
+  let branches : Array[Json] = []
+  let mapping : Map[String, Json] = Map([])
+  for v in spec.variants {
+    let base = of(v.model, at~, title=false)
+    let tag_const : Json = { "const": Json::string(v.tag_value) }
+    mapping[v.tag_value] = Json::string(at + v.name)
+    match spec.mode {
+      Internal(tag~) =>
+        match base {
+          Object(fields) => {
+            let props = match fields.get("properties") {
+              Some(Object(m)) => m
+              _ => Map([])
+            }
+            props[tag] = tag_const
+            fields["properties"] = Json::object(props)
+            let req = match fields.get("required") {
+              Some(Array(a)) => a
+              _ => []
+            }
+            if !req.contains(Json::string(tag)) {
+              req.push(Json::string(tag))
+            }
+            fields["required"] = Json::array(req)
+            branches.push(Json::object(fields))
+          }
+          other => branches.push(other)
+        }
+      Adjacent(tag~, content~) => {
+        let props : Map[String, Json] = Map([(tag, tag_const), (content, base)])
+        branches.push({
+          "type": "object",
+          "properties": Json::object(props),
+          "required": [Json::string(tag), Json::string(content)],
+        })
+      }
+      External => {
+        let props : Map[String, Json] = Map([(v.tag_value, base)])
+        branches.push({
+          "type": "object",
+          "properties": Json::object(props),
+          "required": [Json::string(v.tag_value)],
+          "additionalProperties": false,
+        })
+      }
+      Untagged => branches.push(base)
+    }
+  }
+  out["oneOf"] = Json::array(branches)
+  if spec.mode is (Internal(tag~) | Adjacent(tag~, ..)) {
+    out["discriminator"] = {
+      "propertyName": Json::string(tag),
+      "mapping": Json::object(mapping),
+    }
+  }
+  Json::object(out)
+}
+
+///|
+/// Built-in [`@moonmodel.Projector`] emitting JSON Schema 2020-12 text.
+#derive(Eq, Debug)
+pub(all) struct JsonProjector {
+  /// Reference prefix used for `Ref` schemas.
+  at : String
+  /// Optional `$schema` draft URI.
+  draft : String?
+  /// Whether to include `"title"`.
+  title : Bool
+}
+
+///|
+pub extend JsonProjector with Eq::{equal, not_equal}
+
+///|
+pub extend JsonProjector with Debug::{to_repr}
+
+///|
+/// Construct a [`JsonProjector`] for JSON Schema 2020-12 projection.
+pub fn JsonProjector::new(
+  at~ : String = defs,
+  draft? : String,
+  title~ : Bool = true,
+) -> JsonProjector {
+  { at, draft, title, }
+}
+
+///|
+pub impl @moonmodel.Projector for JsonProjector with fn name(_self) {
+  "json-schema"
+}
+
+///|
+pub impl @moonmodel.Projector for JsonProjector with fn project(
+  self,
+  model,
+  config,
+) {
+  let notes : Array[@moonmodel.ProjectionNote] = []
+  for field in model.fields {
+    if field.check.unique {
+      let why = "collection-level `unique` has no JSON Schema keyword"
+      notes.push(@moonmodel.ProjectionNote::new(field.name, why))
+    }
+  }
+  let doc = of_config(
+    model,
+    config~,
+    at=self.at,
+    draft?=self.draft,
+    title=self.title,
+  )
+  (doc.stringify(indent=2), notes)
+}
+
+///|
 fn reachable(
   model : @moonmodel.Model,
   known : Array[@moonmodel.Model],
@@ -116,23 +267,22 @@ fn reachable(
 }
 
 ///|
-/// One field: its type, its bounds, whatever was said about it.
-///
-/// `nullable` widens the value: 2020-12 says so by listing both types, which
-/// is the form OpenAPI 3.1 adopted too. A reference has no type of its own to
-/// widen — 2020-12 resolves it beside its siblings, not through them — so the
-/// choice is written out instead. An empty schema already takes null, and
-/// saying so twice would change nothing.
-fn property(field : @moonmodel.Field, at : String) -> Json {
-  let out = shape(field.kind, at)
+fn property(
+  field : @moonmodel.Field,
+  at : String,
+  config : @moonmodel.ModelConfig,
+) -> Json {
+  let out = shape(field.kind, at, config)
   match out {
     Object(fields) => {
       if field.doc != "" {
         fields["description"] = Json::string(field.doc)
       }
-      match field.default {
-        Some(value) => fields["default"] = value
-        None => ()
+      if field.default is Some(value) {
+        fields["default"] = value
+      }
+      if field.sensitivity.is_sensitive() {
+        fields["writeOnly"] = Json::boolean(true)
       }
       bounds(field.check, fields)
       if !field.nullable {
@@ -140,7 +290,7 @@ fn property(field : @moonmodel.Field, at : String) -> Json {
       }
       match fields.get("type") {
         Some(String(one)) => {
-          fields["type"] = Json::array([Json::string(one), Json::string("null")])
+          fields["type"] = [Json::string(one), "null"]
           Json::object(fields)
         }
         Some(_) => Json::object(fields)
@@ -148,22 +298,16 @@ fn property(field : @moonmodel.Field, at : String) -> Json {
           if fields.is_empty() {
             Json::object(fields)
           } else {
-            // What is said about the field rather than about its type stays
-            // outside the choice, so a reader that shows the description of
-            // `x` finds it where it looked before.
             let outer : Map[String, Json] = Map([])
             let inner : Map[String, Json] = Map([])
             for key, value in fields {
-              if key == "description" || key == "default" {
+              if key == "description" || key == "default" || key == "writeOnly" {
                 outer[key] = value
               } else {
                 inner[key] = value
               }
             }
-            outer["anyOf"] = Json::array([
-              Json::object(inner),
-              Json::object(Map([("type", Json::string("null"))])),
-            ])
+            outer["anyOf"] = [Json::object(inner), { "type": "null" }]
             Json::object(outer)
           }
       }
@@ -173,83 +317,40 @@ fn property(field : @moonmodel.Field, at : String) -> Json {
 }
 
 ///|
-/// A type as the keywords that describe it.
-fn shape(kind : @moonmodel.Type, at : String) -> Json {
+fn shape(
+  kind : @moonmodel.Type,
+  at : String,
+  config : @moonmodel.ModelConfig,
+) -> Json {
   match kind {
-    Bool => Json::object(Map([("type", Json::string("boolean"))]))
-    Int =>
-      Json::object(
-        Map([
-          ("type", Json::string("integer")),
-          ("format", Json::string("int32")),
-        ]),
-      )
-    Big =>
-      Json::object(
-        Map([
-          ("type", Json::string("integer")),
-          ("format", Json::string("int64")),
-        ]),
-      )
-    Real => Json::object(Map([("type", Json::string("number"))]))
-    Text => Json::object(Map([("type", Json::string("string"))]))
-    // There is no byte type in JSON, so the convention every schema follows
-    // is a base64 string wearing a format.
-    Bytes =>
-      Json::object(
-        Map([("type", Json::string("string")), ("format", Json::string("byte"))]),
-      )
-    Stamp =>
-      Json::object(
-        Map([
-          ("type", Json::string("string")),
-          ("format", Json::string("date-time")),
-        ]),
-      )
-    List(inner) =>
-      Json::object(
-        Map([("type", Json::string("array")), ("items", shape(inner, at))]),
-      )
+    Bool => { "type": "boolean" }
+    Int => { "type": "integer", "format": "int32" }
+    Big => { "type": "integer", "format": "int64" }
+    Real => { "type": "number" }
+    Text => { "type": "string" }
+    Bytes => { "type": "string", "format": "byte" }
+    Stamp => { "type": "string", "format": "date-time" }
+    List(inner) => { "type": "array", "items": shape(inner, at, config) }
     Dict(inner) =>
-      Json::object(
-        Map([
-          ("type", Json::string("object")),
-          ("additionalProperties", shape(inner, at)),
-        ]),
-      )
-    Ref(name) => Json::object(Map([("$ref", Json::string(at + name))]))
-    // A value a byte format lays out is what its kind is, plus the width when
-    // the layout fixes one. `format` is an open vocabulary here — `int32` and
-    // `int64` are already in it, and the narrower widths are the same word
-    // with another number in it — so a width is written and a reader that does
-    // not know the name still has the type. Byte order and the reference mark
-    // have no keyword at all and are left to the byte projection.
+      { "type": "object", "additionalProperties": shape(inner, at, config) }
+    Ref(name) => { "$ref": Json::string(at + name) }
     Wire(layout) => {
-      let out = shape(layout.kind, at)
-      match layout.format() {
-        Some(format) =>
-          match out {
-            Object(fields) => {
-              fields["format"] = Json::string(format)
-              Json::object(fields)
-            }
-            other => other
-          }
-        None => out
+      let out = shape(layout.kind, at, config)
+      match (layout.format(), out) {
+        (Some(format), Object(fields)) => {
+          fields["format"] = Json::string(format)
+          Json::object(fields)
+        }
+        _ => out
       }
     }
-    // A model with no name of its own is written where it stands; there is
-    // nothing to hoist it under and nothing to point at it.
-    Nest(model) => of(model, at~)
-    // The empty schema, which accepts anything. Not `"type": "any"`, which no
-    // draft has ever had.
-    Any => Json::object(Map([]))
+    Nest(model) => of_config(model, config~, at~)
+    Any => {}
     Raw(written) => written
   }
 }
 
 ///|
-/// The bounds, written under the names JSON Schema gives them.
 fn bounds(check : @moonmodel.Check, out : Map[String, Json]) -> Unit {
   if check.is_empty() {
     return
@@ -259,24 +360,14 @@ fn bounds(check : @moonmodel.Check, out : Map[String, Json]) -> Unit {
   number(check.over, "exclusiveMinimum", out)
   number(check.under, "exclusiveMaximum", out)
   number(check.step, "multipleOf", out)
-  // One pair of names covers strings and arrays alike, and which pair applies
-  // is read off the type that is already written here.
   let array = out.get("type") is Some(String("array"))
   count(check.shortest, if array { "minItems" } else { "minLength" }, out)
   count(check.longest, if array { "maxItems" } else { "maxLength" }, out)
-  match check.pattern {
-    Some(pattern) => out["pattern"] = Json::string(pattern)
-    None => ()
+  if check.pattern is Some(pattern) {
+    out["pattern"] = Json::string(pattern)
   }
-  match check.format {
-    // A type that already named its own format keeps it: Stamp is
-    // `date-time`, and a check saying otherwise is the caller contradicting
-    // the type.
-    Some(format) =>
-      if out.get("format") is None {
-        out["format"] = Json::string(format)
-      }
-    None => ()
+  if check.format is Some(format) && out.get("format") is None {
+    out["format"] = Json::string(format)
   }
   if check.options.length() > 0 {
     out["enum"] = Json::array(check.options)
@@ -288,16 +379,14 @@ fn bounds(check : @moonmodel.Check, out : Map[String, Json]) -> Unit {
 
 ///|
 fn number(value : Double?, name : String, out : Map[String, Json]) -> Unit {
-  match value {
-    Some(value) => out[name] = Json::number(value)
-    None => ()
+  if value is Some(v) {
+    out[name] = Json::number(v)
   }
 }
 
 ///|
 fn count(value : Int32?, name : String, out : Map[String, Json]) -> Unit {
-  match value {
-    Some(value) => out[name] = Json::number(value.to_double())
-    None => ()
+  if value is Some(v) {
+    out[name] = Json::number(v.to_double())
   }
 }

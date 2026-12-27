@@ -3,5 +3,5 @@
 
 ///|
 async fn main {
-  @cli.run(Derive::{ }, @env.args()[1:])
+  @cli.run(derive_generator(), @env.args()[1:])
 }

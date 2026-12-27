@@ -3,7 +3,7 @@
 
 ///|
 /// The element kind stored in a standard eight-byte-slot binary row.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum SlotKind {
   /// Boolean flag value.
   Bool
@@ -44,8 +44,14 @@ pub extend SlotKind with Eq::{equal, not_equal}
 pub extend SlotKind with Debug::{to_repr}
 
 ///|
+pub extend SlotKind with ToJson::{to_json}
+
+///|
+pub extend SlotKind with FromJson::{from_json}
+
+///|
 /// One field slot inside a standard binary row layout.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct Slot {
   /// Zero-based slot index within the row.
   index : Int32
@@ -68,8 +74,14 @@ pub extend Slot with Eq::{equal, not_equal}
 pub extend Slot with Debug::{to_repr}
 
 ///|
+pub extend Slot with ToJson::{to_json}
+
+///|
+pub extend Slot with FromJson::{from_json}
+
+///|
 /// The computed layout of a standard binary row.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct Layout {
   /// Byte width of the leading null bitmap, rounded up to 8-byte words.
   bitmap_bytes : Int32
@@ -86,8 +98,14 @@ pub extend Layout with Eq::{equal, not_equal}
 pub extend Layout with Debug::{to_repr}
 
 ///|
+pub extend Layout with ToJson::{to_json}
+
+///|
+pub extend Layout with FromJson::{from_json}
+
+///|
 /// A field that could not be projected into a standard binary row layout, and why.
-#derive(Eq, Debug)
+#derive(Eq, Compare, Hash, Debug, ToJson, FromJson)
 pub(all) struct Skipped {
   /// Name of the skipped model field.
   field : String
@@ -99,7 +117,19 @@ pub(all) struct Skipped {
 pub extend Skipped with Eq::{equal, not_equal}
 
 ///|
+pub extend Skipped with Compare::{compare, lt, le, ge, gt}
+
+///|
+pub extend Skipped with Hash::{hash, hash_combine}
+
+///|
 pub extend Skipped with Debug::{to_repr}
+
+///|
+pub extend Skipped with ToJson::{to_json}
+
+///|
+pub extend Skipped with FromJson::{from_json}
 
 ///|
 fn is_variable(kind : SlotKind) -> Bool {
@@ -115,6 +145,7 @@ fn slot_kind_of(
   format : String?,
   defs : Map[String, @moonmodel.Model],
   visiting : Array[String],
+  naming : @moonmodel.NamingCase,
 ) -> Result[SlotKind, String] {
   match kind {
     Bool => Ok(SlotKind::Bool)
@@ -130,17 +161,17 @@ fn slot_kind_of(
     Bytes => Ok(SlotKind::Binary)
     Stamp => Ok(SlotKind::Timestamp)
     List(inner) =>
-      match slot_kind_of(inner, None, defs, visiting) {
+      match slot_kind_of(inner, None, defs, visiting, naming) {
         Ok(item) => Ok(SlotKind::Array(item))
         Err(why) => Err(why)
       }
     Dict(val) =>
-      match slot_kind_of(val, None, defs, visiting) {
+      match slot_kind_of(val, None, defs, visiting, naming) {
         Ok(item) => Ok(SlotKind::Map(SlotKind::String, item))
         Err(why) => Err(why)
       }
     Nest(nested) =>
-      Ok(SlotKind::Struct(layout_of(nested, defs, visiting).0.slots))
+      Ok(SlotKind::Struct(layout_of(nested, defs, visiting, naming).0.slots))
     Ref(name) => {
       if visiting.contains(name) {
         return Err("recursive reference `\{name}`")
@@ -148,7 +179,7 @@ fn slot_kind_of(
       match defs.get(name) {
         Some(target) => {
           visiting.push(name)
-          let (sub, _skipped) = layout_of(target, defs, visiting)
+          let (sub, _skipped) = layout_of(target, defs, visiting, naming)
           ignore(visiting.pop())
           Ok(SlotKind::Struct(sub.slots))
         }
@@ -166,7 +197,7 @@ fn slot_kind_of(
           (Int | Big, Some(64)) => Ok(SlotKind::Int64)
           (Real, Some(32)) => Ok(SlotKind::Float32)
           (Real, Some(64)) => Ok(SlotKind::Float64)
-          (inner, _) => slot_kind_of(inner, format, defs, visiting)
+          (inner, _) => slot_kind_of(inner, format, defs, visiting, naming)
         }
       }
     Any => Err("untyped `Any` field has no standard row layout")
@@ -179,16 +210,25 @@ fn layout_of(
   model : @moonmodel.Model,
   defs : Map[String, @moonmodel.Model],
   visiting : Array[String],
+  naming : @moonmodel.NamingCase,
 ) -> (Layout, Array[Skipped]) {
   let kept : Array[(String, SlotKind, Bool)] = []
   let skipped = []
   for field in model.fields {
-    match slot_kind_of(field.kind, field.check.format, defs, visiting) {
-      Ok(kind) =>
-        kept.push((field.name, kind, field.nullable || !field.required))
-      Err(why) => skipped.push({ field: field.name, why, })
+    let fname = @moonmodel.output_name(field, naming~)
+    match slot_kind_of(field.kind, field.check.format, defs, visiting, naming) {
+      Ok(kind) => kept.push((fname, kind, field.nullable || !field.required))
+      Err(why) => skipped.push({ field: fname, why, })
     }
   }
+  build_layout(kept, skipped)
+}
+
+///|
+fn build_layout(
+  kept : Array[(String, SlotKind, Bool)],
+  skipped : Array[Skipped],
+) -> (Layout, Array[Skipped]) {
   let n = kept.length()
   let bitmap_bytes = if n == 0 { 0 } else { (n + 63) / 64 * 8 }
   let fixed_bytes = n * 8
@@ -213,5 +253,79 @@ pub fn of(
   model : @moonmodel.Model,
   defs~ : Map[String, @moonmodel.Model] = Map([]),
 ) -> (Layout, Array[Skipped]) {
-  layout_of(model, defs, [model.name])
+  layout_of(model, defs, [model.name], Identity)
+}
+
+///|
+/// Project a discriminated [`@moonmodel.UnionSpec`] into a binary row layout
+/// carrying a leading non-null `Int32` tag slot followed by one nullable struct
+/// slot per variant.
+pub fn of_union(
+  spec : @moonmodel.UnionSpec,
+  defs~ : Map[String, @moonmodel.Model] = Map([]),
+) -> (Layout, Array[Skipped]) {
+  let tag_name = match spec.mode {
+    Internal(tag~) | Adjacent(tag~, ..) => tag
+    External | Untagged => "_tag"
+  }
+  let kept : Array[(String, SlotKind, Bool)] = [
+    (tag_name, SlotKind::Int32, false),
+  ]
+  let skipped : Array[Skipped] = []
+  for v in spec.variants {
+    let (sub, sub_skip) = layout_of(
+      v.model,
+      defs,
+      [spec.name, v.name],
+      Identity,
+    )
+    kept.push((v.name, SlotKind::Struct(sub.slots), true))
+    for s in sub_skip {
+      skipped.push({ field: "\{v.name}.\{s.field}", why: s.why, })
+    }
+  }
+  build_layout(kept, skipped)
+}
+
+///|
+/// Built-in [`@moonmodel.Projector`] emitting JSON-serialized binary row layouts.
+#derive(Eq, Debug)
+pub(all) struct RowProjector {
+  /// Named models available when resolving `Ref` struct slots.
+  defs : Map[String, @moonmodel.Model]
+}
+
+///|
+pub extend RowProjector with Eq::{equal, not_equal}
+
+///|
+pub extend RowProjector with Debug::{to_repr}
+
+///|
+/// Construct a [`RowProjector`] with optional referenced model definitions.
+pub fn RowProjector::new(
+  defs~ : Map[String, @moonmodel.Model] = Map([]),
+) -> RowProjector {
+  { defs, }
+}
+
+///|
+pub impl @moonmodel.Projector for RowProjector with fn name(_self) {
+  "row"
+}
+
+///|
+pub impl @moonmodel.Projector for RowProjector with fn project(
+  self,
+  model,
+  config,
+) {
+  let (layout, skipped) = layout_of(
+    model,
+    self.defs,
+    [model.name],
+    config.naming,
+  )
+  let notes = skipped.map(s => @moonmodel.ProjectionNote::new(s.field, s.why))
+  (layout.to_json().stringify(indent=2), notes)
 }

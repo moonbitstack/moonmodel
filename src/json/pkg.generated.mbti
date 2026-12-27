@@ -2,6 +2,7 @@
 package "moonbitstack/moonmodel/json"
 
 import {
+  "moonbitlang/core/debug",
   "moonbitstack/moonmodel",
 }
 
@@ -12,9 +13,24 @@ pub fn document(@moonmodel.Model, known? : Array[@moonmodel.Model], draft? : Str
 
 pub fn of(@moonmodel.Model, at? : String, draft? : String, title? : Bool) -> @moonbitlang/core/json.Json
 
+pub fn of_config(@moonmodel.Model, config? : @moonmodel.ModelConfig, at? : String, draft? : String, title? : Bool) -> @moonbitlang/core/json.Json
+
+pub fn union_schema(@moonmodel.UnionSpec, at? : String, draft? : String) -> @moonbitlang/core/json.Json
+
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct JsonProjector {
+  at : String
+  draft : String?
+  title : Bool
+}
+pub fn JsonProjector::equal(Self, Self) -> Bool
+pub fn JsonProjector::new(at? : String, draft? : String, title? : Bool) -> Self
+pub fn JsonProjector::not_equal(Self, Self) -> Bool
+pub fn JsonProjector::to_repr(Self) -> @debug.Repr
+pub impl @moonmodel.Projector for JsonProjector
 
 // Type aliases
 

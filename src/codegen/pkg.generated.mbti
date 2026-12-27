@@ -1,0 +1,22 @@
+// Generated file, DON'T EDIT IT
+package "moonbitstack/moonmodel/codegen"
+
+import {
+  "moonbitstack/moonast/gen",
+  "moonbitstack/moonast/quote",
+}
+
+// Values
+pub fn render_sources(Array[(String, String)]) -> String raise
+
+// Errors
+
+// Types and methods
+pub struct ModelGenerator {
+}
+pub fn ModelGenerator::new() -> Self
+pub impl @gen.Generator for ModelGenerator
+
+// Type aliases
+
+// Traits

@@ -3,7 +3,7 @@
 
 ///|
 /// Which OpenAPI a document is written for.
-#derive(Eq, Debug)
+#derive(Eq, Compare, Hash, Debug, ToJson, FromJson)
 pub(all) enum Dialect {
   /// Swagger 2.0, whose Schema Object is a draft-4 subset.
   Swagger20
@@ -17,7 +17,19 @@ pub(all) enum Dialect {
 pub extend Dialect with Eq::{equal, not_equal}
 
 ///|
+pub extend Dialect with Compare::{compare, lt, le, ge, gt}
+
+///|
+pub extend Dialect with Hash::{hash, hash_combine}
+
+///|
 pub extend Dialect with Debug::{to_repr}
+
+///|
+pub extend Dialect with ToJson::{to_json}
+
+///|
+pub extend Dialect with FromJson::{from_json}
 
 ///|
 /// Where a named schema lives, which is the one thing 2.0 moved.
@@ -48,11 +60,31 @@ pub fn of(
   dialect~ : Dialect = OpenApi31,
   title~ : Bool = true,
 ) -> Json {
-  let schema = @json.of(model, at=dialect.at(), title~)
+  of_config(model, config=@moonmodel.model_config, dialect~, title~)
+}
+
+///|
+/// Project a model to an OpenAPI Schema Object honouring [`@moonmodel.ModelConfig`].
+pub fn of_config(
+  model : @moonmodel.Model,
+  config~ : @moonmodel.ModelConfig = @moonmodel.model_config,
+  dialect~ : Dialect = OpenApi31,
+  title~ : Bool = true,
+) -> Json {
+  let schema = @json.of_config(model, config~, at=dialect.at(), title~)
   match dialect {
     OpenApi31 => schema
-    _ => older(schema, model, dialect)
+    _ => older(schema, model, dialect, config.naming)
   }
+}
+
+///|
+/// Project a discriminated [`@moonmodel.UnionSpec`] to an OpenAPI Schema Object.
+pub fn union_schema(
+  spec : @moonmodel.UnionSpec,
+  dialect~ : Dialect = OpenApi31,
+) -> Json {
+  @json.union_schema(spec, at=dialect.at())
 }
 
 ///|
@@ -81,37 +113,84 @@ pub fn schemas(
 }
 
 ///|
-/// 2020-12 rewritten for a draft-4-shaped dialect.
-///
-/// Three differences, each of them the older dialect failing to say
-/// something:
-///
-/// * `type: [t, "null"]` is 2020-12's. 3.0 has a `nullable` flag instead, and
-///   2.0 has nothing in the specification proper — `x-nullable` is the
-///   extension its tooling reads, and writing nothing at all would silently
-///   turn an optional value into a required one.
-/// * `exclusiveMinimum` and `exclusiveMaximum` are numbers in 2020-12 and
-///   booleans beside `minimum` / `maximum` in draft 4.
-/// * `$defs` does not exist; the holder is named by the dialect.
-fn older(schema : Json, model : @moonmodel.Model, dialect : Dialect) -> Json {
+/// Built-in [`@moonmodel.Projector`] emitting OpenAPI Schema Objects.
+#derive(Eq, Debug)
+pub(all) struct OpenProjector {
+  /// Target OpenAPI dialect (`Swagger20`, `OpenApi30`, or `OpenApi31`).
+  dialect : Dialect
+  /// Whether to include `"title"`.
+  title : Bool
+}
+
+///|
+pub extend OpenProjector with Eq::{equal, not_equal}
+
+///|
+pub extend OpenProjector with Debug::{to_repr}
+
+///|
+/// Construct an [`OpenProjector`] for the given OpenAPI [`Dialect`].
+pub fn OpenProjector::new(
+  dialect~ : Dialect = OpenApi31,
+  title~ : Bool = true,
+) -> OpenProjector {
+  { dialect, title, }
+}
+
+///|
+pub impl @moonmodel.Projector for OpenProjector with fn name(self) {
+  match self.dialect {
+    Swagger20 => "swagger-2.0"
+    OpenApi30 => "openapi-3.0"
+    OpenApi31 => "openapi-3.1"
+  }
+}
+
+///|
+pub impl @moonmodel.Projector for OpenProjector with fn project(
+  self,
+  model,
+  config,
+) {
+  let notes : Array[@moonmodel.ProjectionNote] = []
+  for field in model.fields {
+    if field.check.unique {
+      notes.push(
+        @moonmodel.ProjectionNote::new(
+          field.name,
+          "collection-level `unique` has no OpenAPI keyword",
+        ),
+      )
+    }
+  }
+  (
+    of_config(model, config~, dialect=self.dialect, title=self.title).stringify(
+      indent=2,
+    ),
+    notes,
+  )
+}
+
+///|
+fn older(
+  schema : Json,
+  model : @moonmodel.Model,
+  dialect : Dialect,
+  naming : @moonmodel.NamingCase,
+) -> Json {
   guard schema is Object(fields) else { return schema }
   guard fields.get("properties") is Some(Object(properties)) else {
     return schema
   }
   for field in model.fields {
-    guard properties.get(field.name) is Some(Object(one)) else { continue }
+    let key = @moonmodel.output_name(field, naming~)
+    guard properties.get(key) is Some(Object(one)) else { continue }
     exclusive(one)
     if field.nullable {
-      // The type came back as a two-element list; put the single type back
-      // and say nullable the way this dialect says it.
       match one.get("type") {
         Some(Array(both)) => if both.length() > 0 { one["type"] = both[0] }
         _ => ()
       }
-      // A reference came back as a choice between itself and null, which is
-      // 2020-12's spelling. Neither older dialect has a null type, and 3.0
-      // ignores every sibling of `$ref`, so the value is written as the one
-      // case of an `allOf` and the flag is stated beside that.
       match one.get("anyOf") {
         Some(Array(parts)) => {
           let kept = []
@@ -132,20 +211,18 @@ fn older(schema : Json, model : @moonmodel.Model, dialect : Dialect) -> Json {
         _ => one["nullable"] = Json::boolean(true)
       }
     }
-    properties[field.name] = Json::object(one)
+    properties[key] = Json::object(one)
   }
   fields["properties"] = Json::object(properties)
   Json::object(fields)
 }
 
 ///|
-/// Whether a schema is the null type, which the older dialects do not have.
 fn is_null(schema : Json) -> Bool {
   schema is Object(one) && one.get("type") is Some(String("null"))
 }
 
 ///|
-/// Draft 4 writes an open bound as a boolean next to the closed one.
 fn exclusive(one : Map[String, Json]) -> Unit {
   match one.get("exclusiveMinimum") {
     Some(Number(value, ..)) => {

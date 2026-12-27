@@ -8,17 +8,28 @@ import {
 }
 
 // Values
+pub fn check_date(StringView) -> Bool
+
 pub fn check_decimal(StringView) -> Bool
+
+pub fn check_format(String, StringView) -> Bool
+
+pub fn check_span(StringView) -> Bool
 
 pub fn check_timestamp(StringView) -> Bool
 
 pub fn check_uuid(StringView) -> Bool
+
+pub fn coerce(@moonmodel.Model, @json.Json, config? : @moonmodel.ModelConfig, mode? : @moonmodel.CoerceMode, known? : Array[@moonmodel.Model]) -> @json.Json raise @moonmodel.Refused
 
 pub fn faults(@moonmodel.Model, @json.Json, known? : Array[@moonmodel.Model]) -> Array[@moonschema.Fault] raise
 
 pub fn schema(@moonmodel.Model, known? : Array[@moonmodel.Model]) -> @moonschema.Schema raise
 
 pub fn valid(@moonmodel.Model, @json.Json, known? : Array[@moonmodel.Model]) -> Bool raise
+
+#callsite(autofill(loc))
+pub fn validate_with(@moonmodel.Model, @json.Json, config? : @moonmodel.ModelConfig, mode? : @moonmodel.CoerceMode, known? : Array[@moonmodel.Model], field_hooks? : Array[&@moonmodel.FieldValidator], model_hooks? : Array[&@moonmodel.ModelValidator], loc~ : SourceLoc) -> @moonmodel.ValidationReport
 
 // Errors
 pub(all) suberror Refused {

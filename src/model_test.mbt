@@ -80,5 +80,8 @@ test "a field's defaults are the common case" {
     doc: "",
     default: None,
     check: @moonmodel.check,
+    aliases: None,
+    sensitivity: @moonmodel.Sensitivity::Public,
+    mask: @moonmodel.RedactionMask::Full,
   })
 }

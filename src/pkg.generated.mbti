@@ -4,15 +4,114 @@ package "moonbitstack/moonmodel"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
+  "moonbitstack/moonknob",
 }
 
 // Values
 pub let check : Check
 
+pub fn check_compat(Model, Model, mode? : CompatMode) -> Array[EvolutionIssue]
+
+pub fn coerce_json(Model, @json.Json, config? : ModelConfig, mode? : CoerceMode, known? : Array[Model]) -> @json.Json raise Refused
+
+pub fn convert_case(String, NamingCase) -> String
+
+pub fn describe_of(&Describe) -> Model
+
+pub let model_config : ModelConfig
+
+pub fn output_name(Field, naming? : NamingCase) -> String
+
+pub fn project_with(&Projector, Model, config? : ModelConfig) -> (String, Array[ProjectionNote])
+
+pub fn read_candidates(Field, naming? : NamingCase) -> Array[String]
+
+pub fn redact_json(Model, @json.Json, mask? : RedactionMask, known? : Array[Model]) -> @json.Json
+
+pub fn redact_string(String, mask? : RedactionMask) -> String
+
+pub fn resolve_read_value(@json.Json, Field, naming? : NamingCase) -> @json.Json?
+
+pub fn serialize_json(Model, @json.Json, config? : ModelConfig, known? : Array[Model]) -> @json.Json
+
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Refused {
+  TypeMismatch(path~ : String, expected~ : String, got~ : String)
+  PrecisionLoss(path~ : String, value~ : String, target~ : String)
+  Overflow(path~ : String, value~ : String, target~ : String)
+  ForbiddenField(path~ : String, field~ : String)
+  MissingField(path~ : String, field~ : String)
+  InvalidFormat(path~ : String, format~ : String, value~ : String)
+}
+pub fn Refused::equal(Self, Self) -> Bool
+pub fn Refused::not_equal(Self, Self) -> Bool
+pub fn Refused::output(Self, &Logger) -> Unit
+pub fn Refused::to_repr(Self) -> @debug.Repr
+pub fn Refused::to_string(Self) -> String
+pub impl Show for Refused
 
 // Types and methods
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct AliasChoices {
+  paths : Array[AliasPath]
+}
+pub fn AliasChoices::compare(Self, Self) -> Int32
+pub fn AliasChoices::equal(Self, Self) -> Bool
+pub fn AliasChoices::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn AliasChoices::from_names(Array[String]) -> Self
+pub fn AliasChoices::ge(Self, Self) -> Bool
+pub fn AliasChoices::gt(Self, Self) -> Bool
+pub fn AliasChoices::hash(Self) -> Int32
+pub fn AliasChoices::hash_combine(Self, Hasher) -> Unit
+pub fn AliasChoices::le(Self, Self) -> Bool
+pub fn AliasChoices::lt(Self, Self) -> Bool
+pub fn AliasChoices::new(Array[AliasPath]) -> Self
+pub fn AliasChoices::not_equal(Self, Self) -> Bool
+pub fn AliasChoices::to_json(Self) -> @json.Json
+pub fn AliasChoices::to_repr(Self) -> @debug.Repr
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct AliasPath {
+  segments : Array[String]
+}
+pub fn AliasPath::compare(Self, Self) -> Int32
+pub fn AliasPath::equal(Self, Self) -> Bool
+pub fn AliasPath::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn AliasPath::ge(Self, Self) -> Bool
+pub fn AliasPath::gt(Self, Self) -> Bool
+pub fn AliasPath::hash(Self) -> Int32
+pub fn AliasPath::hash_combine(Self, Hasher) -> Unit
+pub fn AliasPath::le(Self, Self) -> Bool
+pub fn AliasPath::lookup(Self, @json.Json) -> @json.Json?
+pub fn AliasPath::lt(Self, Self) -> Bool
+pub fn AliasPath::new(Array[String]) -> Self
+pub fn AliasPath::not_equal(Self, Self) -> Bool
+pub fn AliasPath::to_json(Self) -> @json.Json
+pub fn AliasPath::to_repr(Self) -> @debug.Repr
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct AliasSpec {
+  read_aliases : Array[String]
+  read_path : AliasPath?
+  choices : AliasChoices?
+  send_as : String?
+}
+pub fn AliasSpec::compare(Self, Self) -> Int32
+pub fn AliasSpec::equal(Self, Self) -> Bool
+pub fn AliasSpec::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn AliasSpec::ge(Self, Self) -> Bool
+pub fn AliasSpec::gt(Self, Self) -> Bool
+pub fn AliasSpec::hash(Self) -> Int32
+pub fn AliasSpec::hash_combine(Self, Hasher) -> Unit
+pub fn AliasSpec::le(Self, Self) -> Bool
+pub fn AliasSpec::lt(Self, Self) -> Bool
+pub fn AliasSpec::new(read_aliases? : Array[String], read_path? : AliasPath, choices? : AliasChoices, send_as? : String) -> Self
+pub fn AliasSpec::not_equal(Self, Self) -> Bool
+pub fn AliasSpec::to_json(Self) -> @json.Json
+pub fn AliasSpec::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Check {
   least : Double?
   most : Double?
@@ -28,12 +127,93 @@ pub(all) struct Check {
   unique : Bool
 }
 pub fn Check::equal(Self, Self) -> Bool
+pub fn Check::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Check::is_empty(Self) -> Bool
 pub fn Check::new(least? : Double, most? : Double, over? : Double, under? : Double, step? : Double, shortest? : Int32, longest? : Int32, pattern? : String, format? : String, options? : Array[@json.Json], distinct? : Bool, unique? : Bool) -> Self
 pub fn Check::not_equal(Self, Self) -> Bool
+pub fn Check::to_json(Self) -> @json.Json
 pub fn Check::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum CoerceMode {
+  Strict
+  Lax
+}
+pub fn CoerceMode::equal(Self, Self) -> Bool
+pub fn CoerceMode::not_equal(Self, Self) -> Bool
+pub fn CoerceMode::to_repr(Self) -> @debug.Repr
+pub impl Default for CoerceMode
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum CompatMode {
+  Backward
+  Forward
+  Full
+}
+pub fn CompatMode::equal(Self, Self) -> Bool
+pub fn CompatMode::not_equal(Self, Self) -> Bool
+pub fn CompatMode::to_repr(Self) -> @debug.Repr
+pub impl Default for CompatMode
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ComputedField {
+  name : String
+  kind : Type
+  doc : String
+  check : Check
+}
+pub fn ComputedField::equal(Self, Self) -> Bool
+pub fn ComputedField::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ComputedField::new(String, Type, doc? : String, check? : Check) -> Self
+pub fn ComputedField::not_equal(Self, Self) -> Bool
+pub fn ComputedField::to_field(Self) -> Field
+pub fn ComputedField::to_json(Self) -> @json.Json
+pub fn ComputedField::to_repr(Self) -> @debug.Repr
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct EvolutionIssue {
+  field : String
+  kind : EvolutionKind
+  detail : String
+}
+pub fn EvolutionIssue::equal(Self, Self) -> Bool
+pub fn EvolutionIssue::not_equal(Self, Self) -> Bool
+pub fn EvolutionIssue::to_repr(Self) -> @debug.Repr
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum EvolutionKind {
+  RemovedRequiredField
+  AddedRequiredField
+  IncompatibleTypeChange
+  NarrowedBound
+  TightenedNullability
+  RemovedEnumOption
+}
+pub fn EvolutionKind::equal(Self, Self) -> Bool
+pub fn EvolutionKind::not_equal(Self, Self) -> Bool
+pub fn EvolutionKind::to_repr(Self) -> @debug.Repr
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum ExtraFields {
+  Allow
+  Ignore
+  Forbid
+}
+pub fn ExtraFields::compare(Self, Self) -> Int32
+pub fn ExtraFields::equal(Self, Self) -> Bool
+pub fn ExtraFields::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ExtraFields::ge(Self, Self) -> Bool
+pub fn ExtraFields::gt(Self, Self) -> Bool
+pub fn ExtraFields::hash(Self) -> Int32
+pub fn ExtraFields::hash_combine(Self, Hasher) -> Unit
+pub fn ExtraFields::le(Self, Self) -> Bool
+pub fn ExtraFields::lt(Self, Self) -> Bool
+pub fn ExtraFields::not_equal(Self, Self) -> Bool
+pub fn ExtraFields::to_json(Self) -> @json.Json
+pub fn ExtraFields::to_repr(Self) -> @debug.Repr
+pub impl Default for ExtraFields
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Field {
   name : String
   kind : Type
@@ -42,13 +222,41 @@ pub(all) struct Field {
   doc : String
   default : @json.Json?
   check : Check
+  aliases : AliasSpec?
+  sensitivity : Sensitivity
+  mask : RedactionMask
 }
+pub fn Field::date(String, required? : Bool, nullable? : Bool, doc? : String, unique? : Bool, aliases? : AliasSpec) -> Self
+pub fn Field::decimal(String, required? : Bool, nullable? : Bool, doc? : String, unique? : Bool, aliases? : AliasSpec) -> Self
 pub fn Field::equal(Self, Self) -> Bool
-pub fn Field::new(String, Type, required? : Bool, nullable? : Bool, doc? : String, default? : @json.Json, check? : Check) -> Self
+pub fn Field::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Field::new(String, Type, required? : Bool, nullable? : Bool, doc? : String, default? : @json.Json, check? : Check, aliases? : AliasSpec, sensitivity? : Sensitivity, mask? : RedactionMask) -> Self
 pub fn Field::not_equal(Self, Self) -> Bool
+pub fn Field::span(String, required? : Bool, nullable? : Bool, doc? : String, aliases? : AliasSpec) -> Self
+pub fn Field::to_json(Self) -> @json.Json
 pub fn Field::to_repr(Self) -> @debug.Repr
+pub fn Field::uuid(String, required? : Bool, nullable? : Bool, doc? : String, unique? : Bool, aliases? : AliasSpec) -> Self
 
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum HookStage {
+  Before
+  After
+  Wrap
+}
+pub fn HookStage::compare(Self, Self) -> Int32
+pub fn HookStage::equal(Self, Self) -> Bool
+pub fn HookStage::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn HookStage::ge(Self, Self) -> Bool
+pub fn HookStage::gt(Self, Self) -> Bool
+pub fn HookStage::hash(Self) -> Int32
+pub fn HookStage::hash_combine(Self, Hasher) -> Unit
+pub fn HookStage::le(Self, Self) -> Bool
+pub fn HookStage::lt(Self, Self) -> Bool
+pub fn HookStage::not_equal(Self, Self) -> Bool
+pub fn HookStage::to_json(Self) -> @json.Json
+pub fn HookStage::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Layout {
   kind : Type
   bits : Int32?
@@ -58,34 +266,194 @@ pub(all) struct Layout {
 }
 pub fn Layout::equal(Self, Self) -> Bool
 pub fn Layout::format(Self) -> String?
+pub fn Layout::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Layout::new(Type, bits? : Int32, unsigned? : Bool, order? : Order, reference? : Bool) -> Self
 pub fn Layout::not_equal(Self, Self) -> Bool
+pub fn Layout::to_json(Self) -> @json.Json
 pub fn Layout::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, @debug.Debug)
+pub struct MigrationChain {
+  steps : Array[MigrationStep]
+}
+pub fn MigrationChain::apply(Self, @json.Json) -> @json.Json
+pub fn MigrationChain::compose(Self, Self) -> Self
+pub fn MigrationChain::is_invertible(Self) -> Bool
+pub fn MigrationChain::new(steps? : Array[MigrationStep]) -> Self
+pub fn MigrationChain::reverse(Self) -> Self?
+pub fn MigrationChain::then(Self, MigrationStep) -> Self
+
+pub(all) enum MigrationStep {
+  Rename(from~ : String, to~ : String)
+  AddDefault(field~ : String, value~ : @json.Json)
+  Drop(field~ : String)
+  Transform(field~ : String, forward~ : (@json.Json) -> @json.Json, backward~ : ((@json.Json) -> @json.Json)?)
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Model {
   name : String
   doc : String
   fields : Array[Field]
+  computed : Array[ComputedField]
 }
 pub fn Model::equal(Self, Self) -> Bool
 pub fn Model::field(Self, String) -> Field?
+pub fn Model::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+#alias("_[_]")
+pub fn Model::get(Self, String) -> Field?
+pub fn Model::has_secrets(Self) -> Bool
+pub fn Model::iter(Self) -> Iter[Field]
 pub fn Model::mentions(Self) -> Array[String]
-pub fn Model::new(String, Array[Field], doc? : String) -> Self
+pub fn Model::new(String, Array[Field], doc? : String, computed? : Array[ComputedField]) -> Self
 pub fn Model::not_equal(Self, Self) -> Bool
 pub fn Model::required(Self) -> Array[String]
+pub fn Model::to_json(Self) -> @json.Json
 pub fn Model::to_repr(Self) -> @debug.Repr
+pub fn Model::with_computed(Self, ComputedField) -> Self
+pub impl Describe for Model
 
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ModelConfig {
+  naming : NamingCase
+  extra : ExtraFields
+  coerce : CoerceMode
+  redact : Bool
+  strict_refs : Bool
+}
+pub fn ModelConfig::compare(Self, Self) -> Int32
+pub fn ModelConfig::equal(Self, Self) -> Bool
+pub fn ModelConfig::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ModelConfig::ge(Self, Self) -> Bool
+pub fn ModelConfig::gt(Self, Self) -> Bool
+pub fn ModelConfig::hash(Self) -> Int32
+pub fn ModelConfig::hash_combine(Self, Hasher) -> Unit
+pub fn ModelConfig::le(Self, Self) -> Bool
+pub fn ModelConfig::lt(Self, Self) -> Bool
+pub fn ModelConfig::not_equal(Self, Self) -> Bool
+#callsite(autofill(loc))
+pub fn ModelConfig::resolve(config? : Self, naming? : NamingCase, extra? : ExtraFields, coerce? : CoerceMode, redact? : Bool, strict_refs? : Bool, wins? : @moonknob.Wins, clash? : @moonknob.OnClash[Self], loc~ : SourceLoc) -> Self
+#callsite(autofill(loc))
+pub fn ModelConfig::resolve_traced(config? : Self, naming? : NamingCase, extra? : ExtraFields, coerce? : CoerceMode, redact? : Bool, strict_refs? : Bool, wins? : @moonknob.Wins, clash? : @moonknob.OnClash[Self], loc~ : SourceLoc) -> (Self, @moonknob.Provenance)
+pub fn ModelConfig::to_json(Self) -> @json.Json
+pub fn ModelConfig::to_repr(Self) -> @debug.Repr
+pub impl Default for ModelConfig
+pub impl @moonknob.Mergeable for ModelConfig
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum NamingCase {
+  Identity
+  Snake
+  Camel
+  Pascal
+  Kebab
+}
+pub fn NamingCase::compare(Self, Self) -> Int32
+pub fn NamingCase::equal(Self, Self) -> Bool
+pub fn NamingCase::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn NamingCase::ge(Self, Self) -> Bool
+pub fn NamingCase::gt(Self, Self) -> Bool
+pub fn NamingCase::hash(Self) -> Int32
+pub fn NamingCase::hash_combine(Self, Hasher) -> Unit
+pub fn NamingCase::le(Self, Self) -> Bool
+pub fn NamingCase::lt(Self, Self) -> Bool
+pub fn NamingCase::not_equal(Self, Self) -> Bool
+pub fn NamingCase::to_json(Self) -> @json.Json
+pub fn NamingCase::to_repr(Self) -> @debug.Repr
+pub impl Default for NamingCase
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Order {
   Little
   Big
 }
 pub fn Order::equal(Self, Self) -> Bool
+pub fn Order::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Order::not_equal(Self, Self) -> Bool
+pub fn Order::to_json(Self) -> @json.Json
 pub fn Order::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ProjectionNote {
+  field : String
+  why : String
+}
+pub fn ProjectionNote::compare(Self, Self) -> Int32
+pub fn ProjectionNote::equal(Self, Self) -> Bool
+pub fn ProjectionNote::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ProjectionNote::ge(Self, Self) -> Bool
+pub fn ProjectionNote::gt(Self, Self) -> Bool
+pub fn ProjectionNote::hash(Self) -> Int32
+pub fn ProjectionNote::hash_combine(Self, Hasher) -> Unit
+pub fn ProjectionNote::le(Self, Self) -> Bool
+pub fn ProjectionNote::lt(Self, Self) -> Bool
+pub fn ProjectionNote::new(String, String) -> Self
+pub fn ProjectionNote::not_equal(Self, Self) -> Bool
+pub fn ProjectionNote::to_json(Self) -> @json.Json
+pub fn ProjectionNote::to_repr(Self) -> @debug.Repr
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum RedactionMask {
+  Full
+  LastFour
+  Custom(String)
+}
+pub fn RedactionMask::compare(Self, Self) -> Int32
+pub fn RedactionMask::equal(Self, Self) -> Bool
+pub fn RedactionMask::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RedactionMask::ge(Self, Self) -> Bool
+pub fn RedactionMask::gt(Self, Self) -> Bool
+pub fn RedactionMask::hash(Self) -> Int32
+pub fn RedactionMask::hash_combine(Self, Hasher) -> Unit
+pub fn RedactionMask::le(Self, Self) -> Bool
+pub fn RedactionMask::lt(Self, Self) -> Bool
+pub fn RedactionMask::not_equal(Self, Self) -> Bool
+pub fn RedactionMask::to_json(Self) -> @json.Json
+pub fn RedactionMask::to_repr(Self) -> @debug.Repr
+pub impl Default for RedactionMask
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum Sensitivity {
+  Public
+  Internal
+  Confidential
+  Secret
+}
+pub fn Sensitivity::compare(Self, Self) -> Int32
+pub fn Sensitivity::equal(Self, Self) -> Bool
+pub fn Sensitivity::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Sensitivity::ge(Self, Self) -> Bool
+pub fn Sensitivity::gt(Self, Self) -> Bool
+pub fn Sensitivity::hash(Self) -> Int32
+pub fn Sensitivity::hash_combine(Self, Hasher) -> Unit
+pub fn Sensitivity::is_sensitive(Self) -> Bool
+pub fn Sensitivity::le(Self, Self) -> Bool
+pub fn Sensitivity::lt(Self, Self) -> Bool
+pub fn Sensitivity::not_equal(Self, Self) -> Bool
+pub fn Sensitivity::to_json(Self) -> @json.Json
+pub fn Sensitivity::to_repr(Self) -> @debug.Repr
+pub impl Default for Sensitivity
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum TagMode {
+  Internal(tag~ : String)
+  Adjacent(tag~ : String, content~ : String)
+  External
+  Untagged
+}
+pub fn TagMode::compare(Self, Self) -> Int32
+pub fn TagMode::equal(Self, Self) -> Bool
+pub fn TagMode::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn TagMode::ge(Self, Self) -> Bool
+pub fn TagMode::gt(Self, Self) -> Bool
+pub fn TagMode::hash(Self) -> Int32
+pub fn TagMode::hash_combine(Self, Hasher) -> Unit
+pub fn TagMode::le(Self, Self) -> Bool
+pub fn TagMode::lt(Self, Self) -> Bool
+pub fn TagMode::not_equal(Self, Self) -> Bool
+pub fn TagMode::to_json(Self) -> @json.Json
+pub fn TagMode::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Type {
   Bool
   Int
@@ -103,11 +471,87 @@ pub(all) enum Type {
   Raw(@json.Json)
 }
 pub fn Type::equal(Self, Self) -> Bool
+pub fn Type::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Type::not_equal(Self, Self) -> Bool
 pub fn Type::of_word(String) -> Self?
+pub fn Type::to_json(Self) -> @json.Json
 pub fn Type::to_repr(Self) -> @debug.Repr
 pub fn Type::word(Self) -> String?
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct UnionSpec {
+  name : String
+  mode : TagMode
+  variants : Array[UnionVariant]
+  doc : String
+}
+pub fn UnionSpec::decode_json(Self, @json.Json) -> (String, @json.Json)?
+pub fn UnionSpec::encode_json(Self, String, @json.Json) -> @json.Json?
+pub fn UnionSpec::equal(Self, Self) -> Bool
+pub fn UnionSpec::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn UnionSpec::new(String, Array[UnionVariant], mode? : TagMode, doc? : String) -> Self
+pub fn UnionSpec::not_equal(Self, Self) -> Bool
+pub fn UnionSpec::to_json(Self) -> @json.Json
+pub fn UnionSpec::to_repr(Self) -> @debug.Repr
+pub fn UnionSpec::variant(Self, String) -> UnionVariant?
+pub fn UnionSpec::variant_names(Self) -> Array[String]
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct UnionVariant {
+  name : String
+  tag_value : String
+  model : Model
+  doc : String
+}
+pub fn UnionVariant::equal(Self, Self) -> Bool
+pub fn UnionVariant::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn UnionVariant::new(String, Model, tag_value? : String, doc? : String) -> Self
+pub fn UnionVariant::not_equal(Self, Self) -> Bool
+pub fn UnionVariant::to_json(Self) -> @json.Json
+pub fn UnionVariant::to_repr(Self) -> @debug.Repr
+
+pub(all) struct ValidationIssue {
+  path : String
+  message : String
+  loc : SourceLoc
+}
+pub fn ValidationIssue::equal(Self, Self) -> Bool
+#callsite(autofill(loc))
+pub fn ValidationIssue::new(String, String, loc~ : SourceLoc) -> Self
+pub fn ValidationIssue::not_equal(Self, Self) -> Bool
+pub fn ValidationIssue::output(Self, &Logger) -> Unit
+pub fn ValidationIssue::to_string(Self) -> String
+pub impl Eq for ValidationIssue
+pub impl Show for ValidationIssue
+
+pub(all) struct ValidationReport {
+  valid : Bool
+  issues : Array[ValidationIssue]
+}
+pub fn ValidationReport::equal(Self, Self) -> Bool
+pub fn ValidationReport::from_issues(Array[ValidationIssue]) -> Self
+pub fn ValidationReport::not_equal(Self, Self) -> Bool
+pub fn ValidationReport::ok() -> Self
+pub impl Eq for ValidationReport
 
 // Type aliases
 
 // Traits
+pub(open) trait Describe {
+  fn describe(Self) -> Model
+}
+
+pub(open) trait FieldValidator {
+  fn stage(Self) -> HookStage
+  fn field_name(Self) -> String
+  fn validate(Self, @json.Json) -> Result[@json.Json, String]
+}
+
+pub(open) trait ModelValidator {
+  fn validate_model(Self, @json.Json) -> Array[(String, String)]
+}
+
+pub(open) trait Projector {
+  fn name(Self) -> String
+  fn project(Self, Model, ModelConfig) -> (String, Array[ProjectionNote])
+}

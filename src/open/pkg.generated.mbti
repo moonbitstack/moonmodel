@@ -10,22 +10,46 @@ import {
 // Values
 pub fn of(@moonmodel.Model, dialect? : Dialect, title? : Bool) -> @json.Json
 
+pub fn of_config(@moonmodel.Model, config? : @moonmodel.ModelConfig, dialect? : Dialect, title? : Bool) -> @json.Json
+
 pub fn schemas(ArrayView[@moonmodel.Model], dialect? : Dialect) -> @json.Json
+
+pub fn union_schema(@moonmodel.UnionSpec, dialect? : Dialect) -> @json.Json
 
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Dialect {
   Swagger20
   OpenApi30
   OpenApi31
 }
 pub fn Dialect::at(Self) -> String
+pub fn Dialect::compare(Self, Self) -> Int32
 pub fn Dialect::equal(Self, Self) -> Bool
+pub fn Dialect::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Dialect::ge(Self, Self) -> Bool
+pub fn Dialect::gt(Self, Self) -> Bool
+pub fn Dialect::hash(Self) -> Int32
+pub fn Dialect::hash_combine(Self, Hasher) -> Unit
 pub fn Dialect::holder(Self) -> String
+pub fn Dialect::le(Self, Self) -> Bool
+pub fn Dialect::lt(Self, Self) -> Bool
 pub fn Dialect::not_equal(Self, Self) -> Bool
+pub fn Dialect::to_json(Self) -> @json.Json
 pub fn Dialect::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OpenProjector {
+  dialect : Dialect
+  title : Bool
+}
+pub fn OpenProjector::equal(Self, Self) -> Bool
+pub fn OpenProjector::new(dialect? : Dialect, title? : Bool) -> Self
+pub fn OpenProjector::not_equal(Self, Self) -> Bool
+pub fn OpenProjector::to_repr(Self) -> @debug.Repr
+pub impl @moonmodel.Projector for OpenProjector
 
 // Type aliases
 

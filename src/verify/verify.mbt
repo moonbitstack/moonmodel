@@ -92,6 +92,30 @@ pub fn check_timestamp(text : StringView) -> Bool {
 }
 
 ///|
+/// Whether `text` is a valid ISO 8601 calendar date (`YYYY-MM-DD`) recognized by `moondate`.
+pub fn check_date(text : StringView) -> Bool {
+  try {
+    match @moondate.parse(text) {
+      Day(_) => true
+      _ => false
+    }
+  } catch {
+    _ => false
+  }
+}
+
+///|
+/// Whether `text` is a valid ISO 8601 duration recognized by `moondate`.
+pub fn check_span(text : StringView) -> Bool {
+  try {
+    ignore(@moondate.Period::parse(text))
+    true
+  } catch {
+    _ => false
+  }
+}
+
+///|
 /// Whether `text` is a valid UUID string recognized by `moonuuid`.
 pub fn check_uuid(text : StringView) -> Bool {
   try {
@@ -110,5 +134,19 @@ pub fn check_decimal(text : StringView) -> Bool {
     true
   } catch {
     _ => false
+  }
+}
+
+///|
+/// Dispatch an authoritative semantic format check (`date-time`, `date`,
+/// `duration`, `uuid`, `decimal`). Unknown formats return `true`.
+pub fn check_format(format : String, text : StringView) -> Bool {
+  match format {
+    "date-time" => check_timestamp(text)
+    "date" => check_date(text)
+    "duration" => check_span(text)
+    "uuid" => check_uuid(text)
+    "decimal" => check_decimal(text)
+    _ => true
   }
 }

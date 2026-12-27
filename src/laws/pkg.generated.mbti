@@ -2,9 +2,21 @@
 package "moonbitstack/moonmodel/laws"
 
 // Values
+pub fn law_compat_reflexive(Bool, Bool, Bool, Int32, Int32) -> Bool
+
 pub fn law_field_count_positive(Int32) -> Bool
 
+pub fn law_full_compat_equiv(Bool, Bool) -> Bool
+
 pub fn law_layout_offset_monotone(Int32, Int32, Int32) -> Bool
+
+pub fn law_row_bitmap_bytes_bound(Int32) -> Bool
+
+pub fn law_row_slots_disjoint_aligned(Int32, Int32, Int32) -> Bool
+
+pub fn law_sensitivity_redaction_monotone(Int32, Int32) -> Bool
+
+pub fn law_strict_subset_lax(Bool, Bool, Bool, Bool) -> Bool
 
 // Errors
 

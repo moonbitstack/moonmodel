@@ -3,7 +3,7 @@
 
 ///|
 /// Which end of a number comes first.
-#derive(Eq, Debug)
+#derive(Eq, Compare, Hash, Debug, ToJson, FromJson)
 pub(all) enum Order {
   Little
   /// Most significant byte first, which is what a network order is.
@@ -15,6 +15,12 @@ pub extend Order with Eq::{equal, not_equal}
 
 ///|
 pub extend Order with Debug::{to_repr}
+
+///|
+pub extend Order with ToJson::{to_json}
+
+///|
+pub extend Order with FromJson::{from_json}
 
 ///|
 /// A value as a byte format lays it out.
@@ -29,7 +35,7 @@ pub extend Order with Debug::{to_repr}
 /// rest, because a document has no width and no offset. The width alone is
 /// still worth writing as a `format`, which is how the JSON family already
 /// distinguishes `int32` from `int64`.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct Layout {
   /// The value's own kind.
   kind : Type
@@ -55,6 +61,12 @@ pub extend Layout with Eq::{equal, not_equal}
 
 ///|
 pub extend Layout with Debug::{to_repr}
+
+///|
+pub extend Layout with ToJson::{to_json}
+
+///|
+pub extend Layout with FromJson::{from_json}
 
 ///|
 /// A layout: the kind, and how a format writes it.
@@ -95,8 +107,6 @@ pub fn Layout::format(self : Layout) -> String? {
 }
 
 ///|
-/// The word for a width, which is the one every schema family already uses for
-/// the two widths it has: `int32` and `int64`.
 fn width_word(bits : Int32, unsigned : Bool) -> String? {
   match bits {
     8 => Some(if unsigned { "uint8" } else { "int8" })
@@ -201,8 +211,6 @@ pub fn Type::of_word(word : String) -> Type? {
     Some(inner) =>
       match inner {
         Wire(layout) => Some(Wire({ ..layout, order, reference, }))
-        // A plain scalar takes a layout only when one of the two says
-        // something the plain kind does not.
         plain =>
           if order is Little && !reference {
             Some(plain)
@@ -211,4 +219,66 @@ pub fn Type::of_word(word : String) -> Type? {
           }
       }
   }
+}
+
+///|
+/// First-class UUID semantic scalar field (`format="uuid"`), validated without
+/// precision loss against `@moonuuid`.
+pub fn Field::uuid(
+  name : String,
+  required~ : Bool = true,
+  nullable~ : Bool = false,
+  doc~ : String = "",
+  unique~ : Bool = false,
+  aliases? : AliasSpec,
+) -> Field {
+  let check = Check::new(format="uuid", unique~)
+  Field::new(name, Text, required~, nullable~, doc~, check~, aliases?)
+}
+
+///|
+/// First-class exact decimal semantic scalar field (`format="decimal"`),
+/// carried as canonical text to prevent IEEE-754 float precision loss and
+/// validated against `@moonnum/dec`.
+pub fn Field::decimal(
+  name : String,
+  required~ : Bool = true,
+  nullable~ : Bool = false,
+  doc~ : String = "",
+  unique~ : Bool = false,
+  aliases? : AliasSpec,
+) -> Field {
+  let pat = "^-?[0-9]+(\\.[0-9]+)?$"
+  let check = Check::new(format="decimal", pattern=pat, unique~)
+  Field::new(name, Text, required~, nullable~, doc~, check~, aliases?)
+}
+
+///|
+/// First-class calendar date semantic scalar field (`format="date"`), mapped
+/// to `Dtype::Date` / `SlotKind::Date` and validated against `@moondate`.
+pub fn Field::date(
+  name : String,
+  required~ : Bool = true,
+  nullable~ : Bool = false,
+  doc~ : String = "",
+  unique~ : Bool = false,
+  aliases? : AliasSpec,
+) -> Field {
+  let check = Check::new(format="date", unique~)
+  Field::new(name, Text, required~, nullable~, doc~, check~, aliases?)
+}
+
+///|
+/// First-class ISO-8601 duration semantic scalar field (`format="duration"`),
+/// mapped to `Dtype::Duration` / `SlotKind::Duration` and validated against
+/// `@moondate`.
+pub fn Field::span(
+  name : String,
+  required~ : Bool = true,
+  nullable~ : Bool = false,
+  doc~ : String = "",
+  aliases? : AliasSpec,
+) -> Field {
+  let check = Check::new(format="duration")
+  Field::new(name, Text, required~, nullable~, doc~, check~, aliases?)
 }

@@ -5,7 +5,7 @@
 /// Which SQL is being written. The three disagree about nearly every type
 /// name, so the dialect is a parameter rather than a default anyone could
 /// guess at.
-#derive(Eq, Debug)
+#derive(Eq, Compare, Hash, Debug, ToJson, FromJson)
 pub(all) enum Dialect {
   Sqlite
   Postgres
@@ -23,7 +23,7 @@ pub extend Dialect with Debug::{to_repr}
 ///
 /// Reported rather than dropped: a table silently missing a field is a bug
 /// that shows up as missing data much later.
-#derive(Eq, Debug)
+#derive(Eq, Compare, Hash, Debug, ToJson, FromJson)
 pub(all) struct Skipped {
   field : String
   why : String
@@ -37,7 +37,7 @@ pub extend Skipped with Debug::{to_repr}
 
 ///|
 /// One column.
-#derive(Eq, Debug)
+#derive(Eq, Compare, Hash, Debug, ToJson, FromJson)
 pub(all) struct Column {
   name : String
   /// The type as this dialect spells it.
@@ -69,20 +69,32 @@ pub fn of(
   model : @moonmodel.Model,
   dialect~ : Dialect = Sqlite,
 ) -> (Array[Column], Array[Skipped]) {
+  of_config(model, dialect~, naming=Identity)
+}
+
+///|
+/// Project a model to SQL columns using `naming` casing for wire column names;
+/// read-only computed fields are excluded from write/INSERT columns.
+pub fn of_config(
+  model : @moonmodel.Model,
+  dialect~ : Dialect = Sqlite,
+  naming~ : @moonmodel.NamingCase = Identity,
+) -> (Array[Column], Array[Skipped]) {
   let columns = []
   let skipped = []
   for field in model.fields {
+    let col_name = @moonmodel.output_name(field, naming~)
     match kind_of(field.kind, dialect) {
       Some(kind) =>
         columns.push({
-          name: field.name,
+          name: col_name,
           kind,
           null: !field.required || field.nullable,
           default: literal(field.default),
           unique: field.check.unique,
-          check: clause(identifier(dialect, field.name), field.check),
+          check: clause(identifier(dialect, col_name), field.check),
         })
-      None => skipped.push({ field: field.name, why: unstorable(field.kind), })
+      None => skipped.push({ field: col_name, why: unstorable(field.kind), })
     }
   }
   (columns, skipped)
@@ -96,35 +108,34 @@ pub fn table(
   dialect~ : Dialect = Sqlite,
   name~ : String = "",
 ) -> String {
-  let (columns, _skipped) = of(model, dialect~)
-  let table = if name == "" { model.name } else { name }
+  table_with(model, dialect~, name~, naming=Identity)
+}
+
+///|
+fn table_with(
+  model : @moonmodel.Model,
+  dialect~ : Dialect,
+  name~ : String,
+  naming~ : @moonmodel.NamingCase,
+) -> String {
+  let (columns, _skipped) = of_config(model, dialect~, naming~)
+  let tbl = if name == "" { model.name } else { name }
   let out = StringBuilder()
-  out.write_string("CREATE TABLE ")
-  out.write_string(identifier(dialect, table))
-  out.write_string(" (\n")
+  out.write_string("CREATE TABLE \{identifier(dialect, tbl)} (\n")
   for i = 0; i < columns.length(); i = i + 1 {
     let one = columns[i]
-    out.write_string("  ")
-    out.write_string(identifier(dialect, one.name))
-    out.write_string(" ")
-    out.write_string(one.kind)
+    out.write_string("  \{identifier(dialect, one.name)} \{one.kind}")
     if !one.null {
       out.write_string(" NOT NULL")
     }
     if one.unique {
       out.write_string(" UNIQUE")
     }
-    match one.default {
-      Some(value) => {
-        out.write_string(" DEFAULT ")
-        out.write_string(value)
-      }
-      None => ()
+    if one.default is Some(value) {
+      out.write_string(" DEFAULT \{value}")
     }
     if one.check != "" {
-      out.write_string(" CHECK (")
-      out.write_string(one.check)
-      out.write_string(")")
+      out.write_string(" CHECK (\{one.check})")
     }
     if i + 1 < columns.length() {
       out.write_string(",")
@@ -136,14 +147,63 @@ pub fn table(
 }
 
 ///|
-/// A name as this dialect writes it: bare when the dialect reads it as a name,
-/// quoted when it would read it as a keyword instead.
-///
-/// This is the difference between a table and a syntax error for a model called
-/// `Order`, and between a column and one for a field called `group`. The table
-/// of words is generated from the engine rather than transcribed, so it says
-/// exactly what SQLite refuses; MySQL and PostgreSQL reserve some of their own,
-/// and a name from their lists that SQLite takes is left bare.
+/// Built-in [`@moonmodel.Projector`] emitting SQL `CREATE TABLE` DDL.
+#derive(Eq, Debug)
+pub(all) struct SqlProjector {
+  /// Target SQL dialect (`Sqlite`, `Postgres`, or `Mysql`).
+  dialect : Dialect
+  /// Optional table name override (defaults to `model.name`).
+  name : String
+}
+
+///|
+pub extend SqlProjector with Eq::{equal, not_equal}
+
+///|
+pub extend SqlProjector with Debug::{to_repr}
+
+///|
+/// Construct a [`SqlProjector`] for the chosen SQL [`Dialect`].
+pub fn SqlProjector::new(
+  dialect~ : Dialect = Sqlite,
+  name~ : String = "",
+) -> SqlProjector {
+  { dialect, name, }
+}
+
+///|
+pub impl @moonmodel.Projector for SqlProjector with fn name(self) {
+  match self.dialect {
+    Sqlite => "sql-sqlite"
+    Postgres => "sql-postgres"
+    Mysql => "sql-mysql"
+  }
+}
+
+///|
+pub impl @moonmodel.Projector for SqlProjector with fn project(
+  self,
+  model,
+  config,
+) {
+  let (_, skipped) = of_config(
+    model,
+    dialect=self.dialect,
+    naming=config.naming,
+  )
+  let notes = skipped.map(s => @moonmodel.ProjectionNote::new(s.field, s.why))
+  (
+    table_with(
+      model,
+      dialect=self.dialect,
+      name=self.name,
+      naming=config.naming,
+    ),
+    notes,
+  )
+}
+
+///|
 fn identifier(dialect : Dialect, name : String) -> String {
   if plain(name) && !reserved.contains(name.to_lower()) {
     return name
@@ -155,7 +215,6 @@ fn identifier(dialect : Dialect, name : String) -> String {
 }
 
 ///|
-/// Whether a name is one every dialect would read as a name and nothing else.
 fn plain(name : String) -> Bool {
   let letters = name.to_array()
   if letters.length() == 0 {
@@ -177,55 +236,29 @@ fn plain(name : String) -> Bool {
 }
 
 ///|
-/// The type as this dialect spells it, or nothing when there is no column for
-/// it.
-///
-/// A list becomes a column only in Postgres, which has real arrays; elsewhere
-/// it has none, and storing it as JSON text is the caller's decision to make,
-/// not this package's to make quietly.
 fn kind_of(kind : @moonmodel.Type, dialect : Dialect) -> String? {
   match (kind, dialect) {
     (Bool, Sqlite) => Some("INTEGER")
     (Bool, Postgres) => Some("BOOLEAN")
     (Bool, Mysql) => Some("TINYINT(1)")
-    (Int, Sqlite) => Some("INTEGER")
-    (Int, Postgres) => Some("INTEGER")
+    (Int, Sqlite) | (Int, Postgres) | (Big, Sqlite) => Some("INTEGER")
     (Int, Mysql) => Some("INT")
-    (Big, Sqlite) => Some("INTEGER")
-    (Big, Postgres) => Some("BIGINT")
-    (Big, Mysql) => Some("BIGINT")
+    (Big, Postgres) | (Big, Mysql) => Some("BIGINT")
     (Real, Sqlite) => Some("REAL")
     (Real, Postgres) => Some("DOUBLE PRECISION")
     (Real, Mysql) => Some("DOUBLE")
-    (Text, Sqlite) => Some("TEXT")
-    (Text, Postgres) => Some("TEXT")
-    (Text, Mysql) => Some("TEXT")
-    (Bytes, Sqlite) => Some("BLOB")
+    (Text, _) | (Stamp, Sqlite) => Some("TEXT")
+    (Bytes, Sqlite) | (Bytes, Mysql) => Some("BLOB")
     (Bytes, Postgres) => Some("BYTEA")
-    (Bytes, Mysql) => Some("BLOB")
-    // SQLite has no date type at all; its own documentation says to store
-    // one as TEXT in ISO-8601, which is what every SQLite library does.
-    (Stamp, Sqlite) => Some("TEXT")
     (Stamp, Postgres) => Some("TIMESTAMPTZ")
     (Stamp, Mysql) => Some("DATETIME")
-    (List(inner), Postgres) =>
-      match kind_of(inner, Postgres) {
-        Some(inner) => Some(inner + "[]")
-        None => None
-      }
+    (List(inner), Postgres) => kind_of(inner, Postgres).map(t => t + "[]")
     (Wire(layout), _) => column_of(layout, dialect)
     _ => None
   }
 }
 
 ///|
-/// The column type for a value whose width a format fixes.
-///
-/// The width narrows the column where the dialect has a narrower type. SQLite
-/// has one integer type and keeps widths as an affinity, so nothing changes
-/// there. Postgres has no unsigned integer at all: a 32-bit one is kept in a
-/// BIGINT and a 64-bit one in a NUMERIC wide enough for every value of it.
-/// MySQL spells the sign into the type.
 fn column_of(layout : @moonmodel.Layout, dialect : Dialect) -> String? {
   match layout.kind {
     Int | Big =>
@@ -267,8 +300,7 @@ fn column_of(layout : @moonmodel.Layout, dialect : Dialect) -> String? {
     Real =>
       if layout.bits is Some(32) {
         match dialect {
-          Sqlite => Some("REAL")
-          Postgres => Some("REAL")
+          Sqlite | Postgres => Some("REAL")
           Mysql => Some("FLOAT")
         }
       } else {
@@ -279,7 +311,6 @@ fn column_of(layout : @moonmodel.Layout, dialect : Dialect) -> String? {
 }
 
 ///|
-/// Why a field has no column.
 fn unstorable(kind : @moonmodel.Type) -> String {
   match kind {
     List(_) =>
@@ -296,7 +327,6 @@ fn unstorable(kind : @moonmodel.Type) -> String {
 }
 
 ///|
-/// A default, written as SQL text. Only the literals every dialect agrees on.
 fn literal(value : Json?) -> String? {
   match value {
     None => None
@@ -305,17 +335,11 @@ fn literal(value : Json?) -> String? {
     Some(False) => Some("FALSE")
     Some(Number(value, ..)) => Some(value.to_string())
     Some(String(text)) => Some("'" + text.replace(old="'", new="''") + "'")
-    // An array or object default is a literal in no two dialects alike.
     _ => None
   }
 }
 
 ///|
-/// The bounds as a CHECK clause.
-///
-/// Only the ones SQL states the same way everywhere: ranges and the closed
-/// set. A pattern is a regular expression, and the three dialects spell that
-/// with three different operators, so it is left to the caller.
 fn clause(name : String, check : @moonmodel.Check) -> String {
   let parts = []
   bound(parts, name, ">=", check.least)
@@ -325,8 +349,6 @@ fn clause(name : String, check : @moonmodel.Check) -> String {
   if check.options.length() > 0 {
     let written = []
     for one in check.options {
-      // A value SQL has no literal for takes the whole clause with it: a
-      // partial IN list would silently refuse what it should allow.
       match literal(Some(one)) {
         Some(text) => written.push(text)
         None => {
@@ -336,18 +358,16 @@ fn clause(name : String, check : @moonmodel.Check) -> String {
       }
     }
     if written.length() > 0 {
-      parts.push(name + " IN (" + join(written, ", ") + ")")
+      parts.push(name + " IN (" + written.join(", ") + ")")
     }
   }
-  match check.longest {
-    Some(longest) => parts.push("length(\{name}) <= \{longest}")
-    None => ()
+  if check.longest is Some(longest) {
+    parts.push("length(\{name}) <= \{longest}")
   }
-  match check.shortest {
-    Some(shortest) => parts.push("length(\{name}) >= \{shortest}")
-    None => ()
+  if check.shortest is Some(shortest) {
+    parts.push("length(\{name}) >= \{shortest}")
   }
-  join(parts, " AND ")
+  parts.join(" AND ")
 }
 
 ///|
@@ -357,20 +377,7 @@ fn bound(
   op : String,
   value : Double?,
 ) -> Unit {
-  match value {
-    Some(value) => parts.push("\{name} \{op} \{value}")
-    None => ()
+  if value is Some(v) {
+    parts.push("\{name} \{op} \{v}")
   }
-}
-
-///|
-fn join(parts : Array[String], with_ : String) -> String {
-  let out = StringBuilder()
-  for i = 0; i < parts.length(); i = i + 1 {
-    if i > 0 {
-      out.write_string(with_)
-    }
-    out.write_string(parts[i])
-  }
-  out.to_string()
 }

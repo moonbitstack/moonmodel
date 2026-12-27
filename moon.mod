@@ -1,6 +1,6 @@
 name = "moonbitstack/moonmodel"
 
-version = "0.4.1"
+version = "0.5.0"
 
 readme = "README.md"
 
@@ -40,22 +40,36 @@ keywords = [
   "fixed-width",
   "layout",
   "pydantic",
+  "pydantic-v2",
+  "msgspec",
+  "typebox",
+  "mapstruct",
   "mapping",
   "zod",
   "marshmallow",
+  "json-schema-2020-12",
+  "openapi-3.1",
+  "graphql-sdl",
+  "arrow",
+  "avro",
+  "schema-evolution",
+  "discriminated-union",
+  "coercion",
+  "redaction",
 ]
 
-description = "One model description for MoonBit, projected to JSON Schema, OpenAPI, SQL and GraphQL."
+description = "One model description for MoonBit, projected to JSON Schema, OpenAPI, SQL, GraphQL, columnar frames, and binary rows."
 
 import {
-  "moonbitstack/moonast@0.5.0",
-  "moonbitstack/moondate@0.4.0",
+  "moonbitstack/moonast@0.6.0",
+  "moonbitstack/moondate@0.5.0",
   "moonbitstack/moonjson@0.7.0",
-  "moonbitstack/moonnum@0.6.1",
+  "moonbitstack/moonknob@0.5.0",
+  "moonbitstack/moonnum@0.7.0",
   "moonbitlang/parser@0.4.9",
   "moonbitlang/async@0.22.11",
-  "moonbitstack/moonschema@0.4.2",
-  "moonbitstack/moonuuid@0.3.2",
+  "moonbitstack/moonschema@0.5.0",
+  "moonbitstack/moonuuid@0.4.0",
 }
 
 source = "src"

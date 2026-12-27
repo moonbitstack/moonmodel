@@ -6,10 +6,18 @@
 // documented, stored and served is written four times today.
 //
 // This package is the description and nothing else: no reading, no writing,
-// no dependencies. The projections are subpackages, so a program that wants
-// OpenAPI does not link the SQL writer.
+// no heavy dependencies. The projections are subpackages, so a program that
+// wants OpenAPI does not link the SQL writer.
 //
 // What this is not: MoonBit already has derive(ToJson) and derive(FromJson),
 // and core's @json carries JsonPath and JsonDecodeError. Converting a struct
 // to JSON is not missing and is not re-done here. A description says what a
 // type looks like; decoding stays the language's job.
+import {
+  "moonbitstack/moonknob",
+  "moonbitlang/core/string",
+}
+
+import {
+  "moonbitlang/core/json",
+} for "test"

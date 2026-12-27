@@ -3,18 +3,21 @@ package "moonbitstack/moonmodel/sql"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitstack/moonmodel",
 }
 
 // Values
 pub fn of(@moonmodel.Model, dialect? : Dialect) -> (Array[Column], Array[Skipped])
 
+pub fn of_config(@moonmodel.Model, dialect? : Dialect, naming? : @moonmodel.NamingCase) -> (Array[Column], Array[Skipped])
+
 pub fn table(@moonmodel.Model, dialect? : Dialect, name? : String) -> String
 
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Column {
   name : String
   kind : String
@@ -27,7 +30,7 @@ pub fn Column::equal(Self, Self) -> Bool
 pub fn Column::not_equal(Self, Self) -> Bool
 pub fn Column::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Dialect {
   Sqlite
   Postgres
@@ -37,7 +40,7 @@ pub fn Dialect::equal(Self, Self) -> Bool
 pub fn Dialect::not_equal(Self, Self) -> Bool
 pub fn Dialect::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Skipped {
   field : String
   why : String
@@ -45,6 +48,17 @@ pub(all) struct Skipped {
 pub fn Skipped::equal(Self, Self) -> Bool
 pub fn Skipped::not_equal(Self, Self) -> Bool
 pub fn Skipped::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SqlProjector {
+  dialect : Dialect
+  name : String
+}
+pub fn SqlProjector::equal(Self, Self) -> Bool
+pub fn SqlProjector::new(dialect? : Dialect, name? : String) -> Self
+pub fn SqlProjector::not_equal(Self, Self) -> Bool
+pub fn SqlProjector::to_repr(Self) -> @debug.Repr
+pub impl @moonmodel.Projector for SqlProjector
 
 // Type aliases
 

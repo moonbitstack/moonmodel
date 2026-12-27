@@ -3,35 +3,59 @@ package "moonbitstack/moonmodel/row"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitstack/moonmodel",
 }
 
 // Values
 pub fn of(@moonmodel.Model, defs? : Map[String, @moonmodel.Model]) -> (Layout, Array[Skipped])
 
+pub fn of_union(@moonmodel.UnionSpec, defs? : Map[String, @moonmodel.Model]) -> (Layout, Array[Skipped])
+
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Layout {
   bitmap_bytes : Int32
   fixed_bytes : Int32
   slots : Array[Slot]
 }
 pub fn Layout::equal(Self, Self) -> Bool
+pub fn Layout::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Layout::not_equal(Self, Self) -> Bool
+pub fn Layout::to_json(Self) -> @json.Json
 pub fn Layout::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) struct RowProjector {
+  defs : Map[String, @moonmodel.Model]
+}
+pub fn RowProjector::equal(Self, Self) -> Bool
+pub fn RowProjector::new(defs? : Map[String, @moonmodel.Model]) -> Self
+pub fn RowProjector::not_equal(Self, Self) -> Bool
+pub fn RowProjector::to_repr(Self) -> @debug.Repr
+pub impl @moonmodel.Projector for RowProjector
+
+#derive(Compare, Eq, Hash, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Skipped {
   field : String
   why : String
 }
+pub fn Skipped::compare(Self, Self) -> Int32
 pub fn Skipped::equal(Self, Self) -> Bool
+pub fn Skipped::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Skipped::ge(Self, Self) -> Bool
+pub fn Skipped::gt(Self, Self) -> Bool
+pub fn Skipped::hash(Self) -> Int32
+pub fn Skipped::hash_combine(Self, Hasher) -> Unit
+pub fn Skipped::le(Self, Self) -> Bool
+pub fn Skipped::lt(Self, Self) -> Bool
 pub fn Skipped::not_equal(Self, Self) -> Bool
+pub fn Skipped::to_json(Self) -> @json.Json
 pub fn Skipped::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Slot {
   index : Int32
   offset : Int32
@@ -41,10 +65,12 @@ pub(all) struct Slot {
   variable : Bool
 }
 pub fn Slot::equal(Self, Self) -> Bool
+pub fn Slot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Slot::not_equal(Self, Self) -> Bool
+pub fn Slot::to_json(Self) -> @json.Json
 pub fn Slot::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum SlotKind {
   Bool
   Int8
@@ -63,7 +89,9 @@ pub(all) enum SlotKind {
   Struct(Array[Slot])
 }
 pub fn SlotKind::equal(Self, Self) -> Bool
+pub fn SlotKind::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn SlotKind::not_equal(Self, Self) -> Bool
+pub fn SlotKind::to_json(Self) -> @json.Json
 pub fn SlotKind::to_repr(Self) -> @debug.Repr
 
 // Type aliases
