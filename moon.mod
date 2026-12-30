@@ -63,7 +63,7 @@ description = "One model description for MoonBit, projected to JSON Schema, Open
 import {
   "moonbitstack/moonast@0.6.0",
   "moonbitstack/moondate@0.5.0",
-  "moonbitstack/moonjson@0.7.0",
+  "moonbitstack/moonjson@0.8.0",
   "moonbitstack/moonknob@0.5.0",
   "moonbitstack/moonnum@0.7.0",
   "moonbitlang/parser@0.4.9",

@@ -270,7 +270,7 @@ fn value(text : String, kind : Family, where_ : String) -> String raise {
       text
     }
     Sequence | Mapping | Opaque => {
-      let parsed = @moonjson.loads(text, @moonjson.strict) catch {
+      let parsed = @moonjson.loads(text, flavor=@moonjson.strict) catch {
         _ => fail("\{where_}: `\{text}` is not JSON")
       }
       literal(parsed)
