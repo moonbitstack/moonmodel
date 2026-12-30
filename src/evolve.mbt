@@ -140,7 +140,7 @@ fn check_bounds_stricter(
     } else {
       for opt in old_c.options {
         if !new_c.options.contains(opt) {
-          let s = opt.stringify()
+          let s = @moonjson.dumps(opt)
           out.push(ev(name, RemovedEnumOption, "removed option \{s}"))
         }
       }

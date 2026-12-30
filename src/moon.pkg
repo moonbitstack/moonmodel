@@ -15,6 +15,7 @@
 // type looks like; decoding stays the language's job.
 import {
   "moonbitstack/moonknob",
+  "moonbitstack/moonjson",
   "moonbitlang/core/string",
 }
 
